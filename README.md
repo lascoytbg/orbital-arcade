@@ -40,16 +40,18 @@ There is no reliable I2C driver for the GC9A01, and using I2C would be far too s
 | DC | 2 | Data / Command |
 | RST | 4 | Reset |
 
-## Sketches
-- `games/HardwareTest.ino` — full hardware test (LED rings, display, button, encoder, piezo)
-- `Orbital_MultiMode_ESP32.ino` — full multi-mode arcade framework (menu, HUD, all six modes, OPL2 stubs)
-- `games/` — standalone test sketches for each mode so you can quickly check if a mechanic is fun:
-  - `RadialSync.ino`
-  - `SequenceEcho.ino`
-  - `OrbitDefender.ino`
-  - `PhaseLock.ino`
-  - `ColorMemory.ino`
-  - `GravityWell.ino`
+## Sketches (Arduino IDE structure)
+Each sketch lives in its own folder so the Arduino IDE can open it directly:
+
+- `games/HardwareTest/HardwareTest.ino` — full hardware test (LED rings, display, button, encoder, piezo)
+- `games/RadialSync/RadialSync.ino`
+- `games/SequenceEcho/SequenceEcho.ino`
+- `games/OrbitDefender/OrbitDefender.ino`
+- `games/PhaseLock/PhaseLock.ino`
+- `games/ColorMemory/ColorMemory.ino`
+- `games/GravityWell/GravityWell.ino`
+
+`Orbital_MultiMode_ESP32.ino` (multi-mode framework) is still local and will be added in the same style when ready.
 
 ## LED matrix
 Outer → center: **60, 48, 40, 32, 24, 16, 12, 8, 1** (total 241).  
