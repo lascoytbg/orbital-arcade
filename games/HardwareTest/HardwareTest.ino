@@ -1,23 +1,19 @@
 /**
- * Orbital Arcade - Full Hardware Test
+ * Orbital Arcade - Full Hardware Test (improved)
  * ESP32 WROOM-32 + 241-LED WS2812 matrix + GC9A01 round TFT
- * + button + rotary encoder + YM3812 (or piezo fallback)
+ * + button + rotary encoder + piezo
  *
- * Tests:
- *   - All 9 LED rings light in sequence, then a rotating comet
- *   - Round display shows live status (button, encoder, score)
- *   - Button press increments counter and triggers SFX
- *   - Encoder rotation changes a value on screen
- *   - Encoder button returns to menu / resets
- *   - Audio: short tones via piezo (or OPL2 when wired)
+ * Improvements:
+ *   - Encoder: polling + Gray-code state machine (more reliable than ISR)
+ *   - Buttons: simple debounce
+ *   - Display: only redraws changed values (much faster)
  *
- * Pins (same as main project):
+ * Pins:
  *   TFT: CS=5, DC=2, RST=4, MOSI=23, SCLK=18
  *   WS2812: 27
  *   Button: 32
  *   Encoder: CLK=33, DT=34, SW=35
- *   Buzzer / piezo: 25
- *   OPL2 example: A0=16, WR=17, CS=19, RESET=21
+ *   Buzzer: 25
  */
 
 #include <FastLED.h>
@@ -44,25 +40,23 @@ Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
 
 int buttonCount = 0;
 int encoderValue = 0;
-volatile int encoderPos = 0;
-int lastEncoderPos = 0;
-bool buttonPressed = false;
-bool encoderBtn = false;
+int lastDisplayedEnc = -999;
+int lastDisplayedBtn = -999;
+int lastDisplayedPhase = -1;
+int lastDisplayedRing = -1;
+
 unsigned long lastFrame = 0;
 int testPhase = 0;
 int currentRing = 0;
 unsigned long phaseStart = 0;
 
-void IRAM_ATTR buttonISR() { buttonPressed = true; }
-void IRAM_ATTR encoderISR() {
-  static int lastCLK = HIGH;
-  int clk = digitalRead(ENCODER_CLK);
-  if (clk != lastCLK && clk == LOW) {
-    if (digitalRead(ENCODER_DT) != clk) encoderPos++;
-    else encoderPos--;
-  }
-  lastCLK = clk;
-}
+int lastEncState = 0;
+const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+
+unsigned long lastBtnTime = 0;
+unsigned long lastEncSwTime = 0;
+bool lastBtnState = HIGH;
+bool lastEncSwState = HIGH;
 
 int ringOffset(int ring) {
   int off = 0;
@@ -83,9 +77,18 @@ void fillRing(int ring, CRGB color) {
 
 void playTone(int freq, int ms) { tone(BUZZER_PIN, freq, ms); }
 
+int readEncoder() {
+  int clk = digitalRead(ENCODER_CLK);
+  int dt  = digitalRead(ENCODER_DT);
+  int state = (clk << 1) | dt;
+  int idx = (lastEncState << 2) | state;
+  int delta = encTable[idx & 0x0F];
+  lastEncState = state;
+  return delta;
+}
+
 void setup() {
   Serial.begin(115200);
-  Serial.println("Orbital Arcade Hardware Test");
 
   tft.begin();
   tft.setRotation(0);
@@ -108,46 +111,103 @@ void setup() {
   pinMode(ENCODER_DT, INPUT_PULLUP);
   pinMode(BUZZER_PIN, OUTPUT);
 
-  attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), buttonISR, FALLING);
-  attachInterrupt(digitalPinToInterrupt(ENCODER_CLK), encoderISR, CHANGE);
+  lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
 
-  playTone(880, 100);
-  delay(150);
-  playTone(1320, 100);
+  playTone(880, 80);
+  delay(120);
+  playTone(1320, 80);
 
-  delay(800);
+  delay(600);
   tft.fillScreen(GC9A01A_BLACK);
+  drawStaticLabels();
   phaseStart = millis();
+}
+
+void drawStaticLabels() {
+  tft.setTextSize(2);
+  tft.setTextColor(GC9A01A_CYAN);
+  tft.setCursor(50, 15);
+  tft.println("HW TEST");
+
+  tft.setTextSize(1);
+  tft.setTextColor(GC9A01A_WHITE);
+  tft.setCursor(15, 55);  tft.print("Button:");
+  tft.setCursor(15, 80);  tft.print("Encoder:");
+  tft.setCursor(15, 105); tft.print("Phase:");
+  tft.setCursor(15, 130); tft.print("Rings:");
+  tft.setCursor(15, 170); tft.print("Enc SW = reset");
+  tft.setCursor(15, 185); tft.print("Play btn = count");
+}
+
+void updateDisplayValues() {
+  if (buttonCount != lastDisplayedBtn) {
+    tft.fillRect(80, 50, 80, 16, GC9A01A_BLACK);
+    tft.setTextSize(1);
+    tft.setTextColor(GC9A01A_YELLOW);
+    tft.setCursor(80, 55);
+    tft.print(buttonCount);
+    lastDisplayedBtn = buttonCount;
+  }
+
+  if (encoderValue != lastDisplayedEnc) {
+    tft.fillRect(80, 75, 100, 16, GC9A01A_BLACK);
+    tft.setTextSize(1);
+    tft.setTextColor(GC9A01A_GREEN);
+    tft.setCursor(80, 80);
+    tft.print(encoderValue);
+    lastDisplayedEnc = encoderValue;
+  }
+
+  if (testPhase != lastDisplayedPhase) {
+    tft.fillRect(60, 100, 120, 16, GC9A01A_BLACK);
+    tft.setTextSize(1);
+    tft.setTextColor(GC9A01A_MAGENTA);
+    tft.setCursor(60, 105);
+    tft.print(testPhase == 0 ? "RING SWEEP" : "COMET");
+    lastDisplayedPhase = testPhase;
+  }
+
+  if (currentRing != lastDisplayedRing) {
+    tft.fillRect(60, 125, 140, 16, GC9A01A_BLACK);
+    tft.setTextSize(1);
+    tft.setCursor(60, 130);
+    for (int r = 0; r < NUM_RINGS; r++) {
+      tft.setTextColor(r == currentRing ? GC9A01A_YELLOW : GC9A01A_DARKGREY);
+      tft.print(r);
+      tft.print(" ");
+    }
+    lastDisplayedRing = currentRing;
+  }
 }
 
 void loop() {
   unsigned long now = millis();
 
-  if (encoderPos != lastEncoderPos) {
-    encoderValue += (encoderPos - lastEncoderPos);
-    lastEncoderPos = encoderPos;
-    playTone(600, 15);
+  int delta = readEncoder();
+  if (delta != 0) {
+    encoderValue += delta;
+    playTone(700, 10);
   }
 
-  if (digitalRead(ENCODER_SW) == LOW) {
-    if (!encoderBtn) {
-      encoderBtn = true;
-      playTone(400, 50);
-      buttonCount = 0;
-      encoderValue = 0;
-      testPhase = 0;
-      currentRing = 0;
-      phaseStart = now;
-    }
-  } else {
-    encoderBtn = false;
-  }
-
-  if (buttonPressed) {
-    buttonPressed = false;
+  bool btnState = digitalRead(BUTTON_PIN);
+  if (btnState == LOW && lastBtnState == HIGH && (now - lastBtnTime > 50)) {
     buttonCount++;
-    playTone(1000 + (buttonCount % 8) * 100, 40);
+    playTone(1000 + (buttonCount % 6) * 80, 30);
+    lastBtnTime = now;
   }
+  lastBtnState = btnState;
+
+  bool encSw = digitalRead(ENCODER_SW);
+  if (encSw == LOW && lastEncSwState == HIGH && (now - lastEncSwTime > 80)) {
+    playTone(400, 40);
+    buttonCount = 0;
+    encoderValue = 0;
+    testPhase = 0;
+    currentRing = 0;
+    phaseStart = now;
+    lastEncSwTime = now;
+  }
+  lastEncSwState = encSw;
 
   if (now - lastFrame > 20) {
     lastFrame = now;
@@ -163,9 +223,8 @@ void loop() {
           phaseStart = now;
         }
       }
-      if (currentRing < NUM_RINGS) {
+      if (currentRing < NUM_RINGS)
         fillRing(currentRing, CHSV(currentRing * 28, 255, 180));
-      }
     } else {
       for (int r = 0; r < 4; r++) {
         int pos = (now / (30 + r * 5)) % numLeds[r];
@@ -184,52 +243,5 @@ void loop() {
     FastLED.show();
   }
 
-  static unsigned long lastHud = 0;
-  if (now - lastHud > 100) {
-    lastHud = now;
-    drawStatus();
-  }
-}
-
-void drawStatus() {
-  tft.fillRect(0, 0, 240, 240, GC9A01A_BLACK);
-
-  tft.setTextSize(2);
-  tft.setTextColor(GC9A01A_CYAN);
-  tft.setCursor(50, 20);
-  tft.println("HW TEST");
-
-  tft.setTextSize(1);
-  tft.setTextColor(GC9A01A_WHITE);
-
-  tft.setCursor(20, 60);
-  tft.print("Button presses: ");
-  tft.setTextColor(GC9A01A_YELLOW);
-  tft.println(buttonCount);
-
-  tft.setTextColor(GC9A01A_WHITE);
-  tft.setCursor(20, 85);
-  tft.print("Encoder value:  ");
-  tft.setTextColor(GC9A01A_GREEN);
-  tft.println(encoderValue);
-
-  tft.setTextColor(GC9A01A_WHITE);
-  tft.setCursor(20, 110);
-  tft.print("LED phase: ");
-  tft.setTextColor(GC9A01A_MAGENTA);
-  tft.println(testPhase == 0 ? "RING SWEEP" : "COMET");
-
-  tft.setTextColor(GC9A01A_WHITE);
-  tft.setCursor(20, 140);
-  tft.println("Encoder SW = reset");
-  tft.setCursor(20, 155);
-  tft.println("Play btn   = count");
-
-  tft.setCursor(20, 185);
-  tft.print("Rings: ");
-  for (int r = 0; r < NUM_RINGS; r++) {
-    tft.setTextColor(r == currentRing ? GC9A01A_YELLOW : GC9A01A_DARKGREY);
-    tft.print(r);
-    tft.print(" ");
-  }
+  updateDisplayValues();
 }
