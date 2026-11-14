@@ -5,20 +5,40 @@ ESP32 multi-mode arcade machine built around a **241-LED concentric WS2812 matri
 ## Hardware
 - ESP32 WROOM-32
 - 241-LED circular WS2812 matrix
-- 1.28" IPS round TFT (GC9A01, SPI)
+- 1.28" IPS round TFT (GC9A01)
 - Rotary encoder (CLK / DT / SW)
 - Single play button
 - YM3812 FM synthesis chip (music + SFX)
 
+## Display note (important)
+The **GC9A01 is SPI-only**. It does not support I2C.
+
+Many modules label the SPI pins as **SDA** and **SCL**, which makes them look like I2C devices. They are still SPI:
+- **SDA** = SPI data (MOSI)
+- **SCL** = SPI clock (SCK)
+
+There is no reliable I2C driver for the GC9A01, and using I2C would be far too slow for a 240×240 color display. Stick with the SPI wiring below.
+
 ## Pinout (generic ESP32 DevKit)
-| Function | GPIO |
-|----------|------|
-| TFT CS / DC / RST | 5 / 2 / 4 |
-| TFT MOSI / SCLK | 23 / 18 (VSPI) |
-| WS2812 data | 27 |
-| Play button | 32 |
-| Encoder CLK / DT / SW | 33 / 34 / 35 |
-| YM3812 example | A0=16, WR=17, CS=19, RESET=21 |
+| Function | GPIO | Notes |
+|----------|------|-------|
+| TFT CS / DC / RST | 5 / 2 / 4 | SPI control |
+| TFT MOSI (SDA) / SCLK (SCL) | 23 / 18 | VSPI hardware pins |
+| WS2812 data | 27 | |
+| Play button | 32 | Active low, INPUT_PULLUP |
+| Encoder CLK / DT / SW | 33 / 34 / 35 | |
+| YM3812 example | A0=16, WR=17, CS=19, RESET=21 | Optional |
+
+### GC9A01 wiring
+| Display pin | ESP32 | Function |
+|-------------|-------|----------|
+| VCC | 3.3V | Power |
+| GND | GND | Ground |
+| SCL | 18 | SPI clock |
+| SDA | 23 | SPI data (MOSI) |
+| CS | 5 | Chip select |
+| DC | 2 | Data / Command |
+| RST | 4 | Reset |
 
 ## Sketches
 - `Orbital_MultiMode_ESP32.ino` — full multi-mode arcade framework (menu, HUD, all six modes, OPL2 stubs)
