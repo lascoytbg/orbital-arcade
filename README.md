@@ -41,6 +41,7 @@ There is no reliable I2C driver for the GC9A01, and using I2C would be far too s
 | RST | 4 | Reset |
 
 ## Sketches
+- `games/HardwareTest.ino` — full hardware test (LED rings, display, button, encoder, piezo)
 - `Orbital_MultiMode_ESP32.ino` — full multi-mode arcade framework (menu, HUD, all six modes, OPL2 stubs)
 - `games/` — standalone test sketches for each mode so you can quickly check if a mechanic is fun:
   - `RadialSync.ino`
