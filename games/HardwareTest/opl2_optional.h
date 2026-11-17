@@ -1,19 +1,21 @@
 /**
- * Optional YM3812 (OPL2) support for Orbital Arcade
+ * Optional YM3812 support for Orbital Arcade
+ * Designed for the Cheerful Electronics OPL2 Audio Board
+ * (shift-register interface — no parallel data bus needed).
  *
- * Non-overlapping pinout:
- *   A0    = 16
- *   WR    = 17
- *   CS    = 19
- *   RESET = 21
- *   DATA  = D0=13, D1=14, D2=15, D3=22, D4=26, D5=12, D6=0, D7=1
+ * Board pins: VCC, GND, A0, DATA, LATCH, SHIFT, RESET
  *
- * Avoids collisions with:
- *   TFT CS/DC/RST/MOSI/SCLK, WS2812, button, encoder, buzzer.
+ * ESP32 wiring (no conflicts with TFT / button / encoder / buzzer):
+ *   A0    → GPIO 16
+ *   LATCH → GPIO 17
+ *   RESET → GPIO 21
+ *   DATA  → GPIO 22   (MOSI)
+ *   SHIFT → GPIO 26   (SCK)
+ *   VCC   → 3.3V or 5V (board accepts both; 3.3V is safer with ESP32)
+ *   GND   → GND
  *
- * Detection: reset + timer write sequence. If no status bus is wired the
- * function is optimistic and plays a short test tone so you can hear whether
- * the chip responded. Set USE_OPL2 to 0 to disable completely.
+ * Uses bit-banged SPI so it does not share the TFT's VSPI pins.
+ * Set USE_OPL2 to 0 to disable completely.
  */
 
 #pragma once
@@ -24,66 +26,56 @@
 
 #if USE_OPL2
 
-#define OPL2_A0    16
-#define OPL2_WR    17
-#define OPL2_CS    19
-#define OPL2_RESET 21
-#define OPL2_D0    13
-#define OPL2_D1    14
-#define OPL2_D2    15
-#define OPL2_D3    22
-#define OPL2_D4    26
-#define OPL2_D5    12
-#define OPL2_D6    0
-#define OPL2_D7    1
-
-const int opl2DataPins[8] = {
-  OPL2_D0, OPL2_D1, OPL2_D2, OPL2_D3,
-  OPL2_D4, OPL2_D5, OPL2_D6, OPL2_D7
-};
+#define OPL2_A0     16
+#define OPL2_LATCH  17
+#define OPL2_RESET  21
+#define OPL2_DATA   22
+#define OPL2_SHIFT  26
 
 bool opl2Present = false;
 
-void opl2SetData(uint8_t value) {
-  for (int i = 0; i < 8; i++) {
-    digitalWrite(opl2DataPins[i], (value >> i) & 1);
+void opl2ShiftOut(uint8_t value) {
+  for (int i = 7; i >= 0; i--) {
+    digitalWrite(OPL2_DATA, (value >> i) & 1);
+    digitalWrite(OPL2_SHIFT, HIGH);
+    delayMicroseconds(1);
+    digitalWrite(OPL2_SHIFT, LOW);
   }
 }
 
 void opl2Write(uint8_t reg, uint8_t value) {
+  // Address
   digitalWrite(OPL2_A0, LOW);
-  opl2SetData(reg);
-  digitalWrite(OPL2_CS, LOW);
-  digitalWrite(OPL2_WR, LOW);
+  opl2ShiftOut(reg);
+  digitalWrite(OPL2_LATCH, LOW);
   delayMicroseconds(1);
-  digitalWrite(OPL2_WR, HIGH);
-  digitalWrite(OPL2_CS, HIGH);
+  digitalWrite(OPL2_LATCH, HIGH);
   delayMicroseconds(4);
 
+  // Data
   digitalWrite(OPL2_A0, HIGH);
-  opl2SetData(value);
-  digitalWrite(OPL2_CS, LOW);
-  digitalWrite(OPL2_WR, LOW);
+  opl2ShiftOut(value);
+  digitalWrite(OPL2_LATCH, LOW);
   delayMicroseconds(1);
-  digitalWrite(OPL2_WR, HIGH);
-  digitalWrite(OPL2_CS, HIGH);
+  digitalWrite(OPL2_LATCH, HIGH);
   delayMicroseconds(23);
 }
 
 bool opl2Detect() {
   pinMode(OPL2_A0, OUTPUT);
-  pinMode(OPL2_WR, OUTPUT);
-  pinMode(OPL2_CS, OUTPUT);
+  pinMode(OPL2_LATCH, OUTPUT);
   pinMode(OPL2_RESET, OUTPUT);
-  for (int i = 0; i < 8; i++) pinMode(opl2DataPins[i], OUTPUT);
+  pinMode(OPL2_DATA, OUTPUT);
+  pinMode(OPL2_SHIFT, OUTPUT);
 
-  digitalWrite(OPL2_CS, HIGH);
-  digitalWrite(OPL2_WR, HIGH);
+  digitalWrite(OPL2_LATCH, HIGH);
+  digitalWrite(OPL2_SHIFT, LOW);
   digitalWrite(OPL2_RESET, LOW);
   delay(10);
   digitalWrite(OPL2_RESET, HIGH);
   delay(10);
 
+  // Simple timer test write
   opl2Write(0x04, 0x80);
   delay(1);
   opl2Write(0x04, 0x00);
@@ -92,14 +84,12 @@ bool opl2Detect() {
   delay(5);
   opl2Write(0x04, 0x80);
 
-  // Optimistic: if the write sequence completed without hanging we assume
-  // the chip may be present. A real status-bit check requires the read bus.
-  return true;
+  return true;   // optimistic — confirm by hearing the test tone
 }
 
 void opl2TestTone() {
   if (!opl2Present) return;
-  opl2Write(0x01, 0x20);
+  opl2Write(0x01, 0x20);   // wave select enable
   opl2Write(0x20, 0x01);
   opl2Write(0x23, 0x01);
   opl2Write(0x40, 0x10);
@@ -109,9 +99,9 @@ void opl2TestTone() {
   opl2Write(0x80, 0x77);
   opl2Write(0x83, 0x77);
   opl2Write(0xA0, 0x40);
-  opl2Write(0xB0, 0x32);
-  delay(200);
-  opl2Write(0xB0, 0x12);
+  opl2Write(0xB0, 0x32);   // key on
+  delay(250);
+  opl2Write(0xB0, 0x12);   // key off
 }
 
 void opl2Init() {
