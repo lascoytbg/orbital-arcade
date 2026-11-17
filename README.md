@@ -8,7 +8,7 @@ ESP32 multi-mode arcade machine built around a **241-LED concentric WS2812 matri
 - 1.28" IPS round TFT (GC9A01)
 - Rotary encoder (CLK / DT / SW)
 - Single play button
-- YM3812 FM synthesis chip (music + SFX) — **optional**
+- Cheerful Electronics OPL2 Audio Board (YM3812) — **optional**
 - Piezo buzzer / speaker (simple tone feedback)
 
 ## Display note (important)
@@ -29,8 +29,26 @@ There is no reliable I2C driver for the GC9A01, and using I2C would be far too s
 | Play button | 32 | Active low, INPUT_PULLUP |
 | Encoder CLK / DT / SW | 33 / 34 / 35 | |
 | Buzzer / piezo | 25 | Simple tones (set `USE_BUZZER 0` to disable) |
-| YM3812 A0 / WR / CS / RESET | 16 / 17 / 19 / 21 | Optional |
-| YM3812 D0–D7 | 13, 14, 15, 22, 26, 12, 0, 1 | No overlap with other functions |
+| OPL2 A0 | 16 | Cheerful board |
+| OPL2 LATCH | 17 | Cheerful board |
+| OPL2 RESET | 21 | Cheerful board |
+| OPL2 DATA (MOSI) | 22 | Cheerful board — bit-banged |
+| OPL2 SHIFT (SCK) | 26 | Cheerful board — bit-banged |
+
+### Cheerful Electronics OPL2 Audio Board
+The board uses a shift-register interface. Connect:
+
+| Board pin | ESP32 |
+|-----------|-------|
+| VCC | 3.3V (or 5V; board accepts both) |
+| GND | GND |
+| A0 | 16 |
+| DATA | 22 |
+| LATCH | 17 |
+| SHIFT | 26 |
+| RESET | 21 |
+
+No parallel data bus is required. The optional module bit-bangs the interface so it does not share the TFT's SPI pins.
 
 ### GC9A01 wiring
 | Display pin | ESP32 | Function |
@@ -57,9 +75,7 @@ Each sketch lives in its own folder so the Arduino IDE can open it directly:
 All sketches include a simple buzzer option (`BUZZER_PIN 25`, controlled by `USE_BUZZER`). Score / miss events play short tones. Connect a piezo or small speaker between GPIO 25 and GND (or use a transistor if needed).
 
 ### Optional YM3812
-`opl2_optional.h` provides a minimal parallel interface and a startup detection routine. `HardwareTest` includes it and shows "YM3812: FOUND" / "YM3812: none" on the display, then plays a short test tone if the chip responds. Set `#define USE_OPL2 0` to disable. A full status-bit read requires the data bus to be bidirectional; the current version is optimistic and relies on hearing the test tone.
-
-Data bus pins were remapped so they no longer collide with the TFT, button, or buzzer.
+`opl2_optional.h` targets the Cheerful Electronics OPL2 board. `HardwareTest` includes it, shows "YM3812: FOUND" / "YM3812: none" on the display, and plays a short test tone if the board responds. Set `#define USE_OPL2 0` to disable.
 
 `Orbital_MultiMode_ESP32.ino` (multi-mode framework) is still local and will be added in the same style when ready.
 
@@ -71,7 +87,7 @@ Classic Orbital timing mode is locked to the **60 / 40 / 24** rings. All other m
 - FastLED
 - Adafruit GFX + Adafruit GC9A01A
 - Preferences (built-in)
-- ArduinoOPL2 (optional, for real YM3812 audio)
+- ArduinoOPL2 (optional, for fuller YM3812 support)
 
 ## Status
 Standalone game sketches are playable for mechanic testing. The multi-mode framework has menu, HUD, LED helpers, and mode dispatch; individual game logic is still being refined.
