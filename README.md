@@ -20,7 +20,7 @@ Many modules label the SPI pins as **SDA** and **SCL**, which makes them look li
 
 There is no reliable I2C driver for the GC9A01, and using I2C would be far too slow for a 240×240 color display. Stick with the SPI wiring below.
 
-## Pinout (generic ESP32 DevKit)
+## Pinout (non-overlapping)
 | Function | GPIO | Notes |
 |----------|------|-------|
 | TFT CS / DC / RST | 5 / 2 / 4 | SPI control |
@@ -29,7 +29,8 @@ There is no reliable I2C driver for the GC9A01, and using I2C would be far too s
 | Play button | 32 | Active low, INPUT_PULLUP |
 | Encoder CLK / DT / SW | 33 / 34 / 35 | |
 | Buzzer / piezo | 25 | Simple tones (set `USE_BUZZER 0` to disable) |
-| YM3812 example | A0=16, WR=17, CS=19, RESET=21 | Optional — see `opl2_optional.h` |
+| YM3812 A0 / WR / CS / RESET | 16 / 17 / 19 / 21 | Optional |
+| YM3812 D0–D7 | 13, 14, 15, 22, 26, 12, 0, 1 | No overlap with other functions |
 
 ### GC9A01 wiring
 | Display pin | ESP32 | Function |
@@ -57,6 +58,8 @@ All sketches include a simple buzzer option (`BUZZER_PIN 25`, controlled by `USE
 
 ### Optional YM3812
 `opl2_optional.h` provides a minimal parallel interface and a startup detection routine. `HardwareTest` includes it and shows "YM3812: FOUND" / "YM3812: none" on the display, then plays a short test tone if the chip responds. Set `#define USE_OPL2 0` to disable. A full status-bit read requires the data bus to be bidirectional; the current version is optimistic and relies on hearing the test tone.
+
+Data bus pins were remapped so they no longer collide with the TFT, button, or buzzer.
 
 `Orbital_MultiMode_ESP32.ino` (multi-mode framework) is still local and will be added in the same style when ready.
 
