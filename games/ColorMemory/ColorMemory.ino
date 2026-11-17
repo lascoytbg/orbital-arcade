@@ -15,6 +15,8 @@
 #define BUTTON_PIN 32
 #define ENCODER_CLK 33
 #define ENCODER_DT 34
+#define BUZZER_PIN 25
+#define USE_BUZZER 1
 
 const int numLeds[] = {60, 48, 40, 32, 24, 16};
 const int totalLeds = 60+48+40+32+24+16;
@@ -31,6 +33,12 @@ bool showing = true;
 unsigned long showUntil = 0;
 bool btn = false;
 volatile int enc = 0, lastEnc = 0;
+
+void playTone(int freq, int ms) {
+#if USE_BUZZER
+  tone(BUZZER_PIN, freq, ms);
+#endif
+}
 
 void IRAM_ATTR btnISR() { btn = true; }
 void IRAM_ATTR encISR() {
@@ -60,6 +68,7 @@ void setup() {
   FastLED.addLeds<WS2812B, LED_PIN, GRB>(leds, totalLeds);
   FastLED.setBrightness(70);
   pinMode(BUTTON_PIN, INPUT_PULLUP);
+  pinMode(BUZZER_PIN, OUTPUT);
   pinMode(ENCODER_CLK, INPUT_PULLUP); pinMode(ENCODER_DT, INPUT_PULLUP);
   attachInterrupt(BUTTON_PIN, btnISR, FALLING);
   attachInterrupt(ENCODER_CLK, encISR, CHANGE);
@@ -97,10 +106,10 @@ void loop() {
     if (selected == targetRing) {
       score++;
       tft.fillScreen(0); tft.setTextSize(3); tft.setTextColor(0x07E0);
-      tft.setCursor(80, 110); tft.print(score);
+      tft.setCursor(80, 110); tft.print(score); playTone(1200, 40);
     } else {
       tft.fillScreen(0); tft.setTextColor(0xF800); tft.setTextSize(2);
-      tft.setCursor(70, 110); tft.print("WRONG");
+      tft.setCursor(70, 110); tft.print("WRONG"); playTone(200, 80);
       score = max(0, score - 1);
     }
     delay(500);
