@@ -1,12 +1,15 @@
 /**
  * Optional YM3812 (OPL2) support for Orbital Arcade
  *
- * Pins (example, adjust as needed):
+ * Non-overlapping pinout:
  *   A0    = 16
  *   WR    = 17
  *   CS    = 19
  *   RESET = 21
- *   DATA  = 4,5,13,14,15,25,26,32  (or use a shift register)
+ *   DATA  = D0=13, D1=14, D2=15, D3=22, D4=26, D5=12, D6=0, D7=1
+ *
+ * Avoids collisions with:
+ *   TFT CS/DC/RST/MOSI/SCLK, WS2812, button, encoder, buzzer.
  *
  * Detection: reset + timer write sequence. If no status bus is wired the
  * function is optimistic and plays a short test tone so you can hear whether
@@ -25,14 +28,14 @@
 #define OPL2_WR    17
 #define OPL2_CS    19
 #define OPL2_RESET 21
-#define OPL2_D0    4
-#define OPL2_D1    5
-#define OPL2_D2    13
-#define OPL2_D3    14
-#define OPL2_D4    15
-#define OPL2_D5    25
-#define OPL2_D6    26
-#define OPL2_D7    32
+#define OPL2_D0    13
+#define OPL2_D1    14
+#define OPL2_D2    15
+#define OPL2_D3    22
+#define OPL2_D4    26
+#define OPL2_D5    12
+#define OPL2_D6    0
+#define OPL2_D7    1
 
 const int opl2DataPins[8] = {
   OPL2_D0, OPL2_D1, OPL2_D2, OPL2_D3,
