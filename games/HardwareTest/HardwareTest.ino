@@ -1,12 +1,13 @@
 /**
  * Orbital Arcade - Full Hardware Test (improved)
  * ESP32 WROOM-32 + 241-LED WS2812 matrix + GC9A01 round TFT
- * + button + rotary encoder + piezo
+ * + button + rotary encoder + piezo + optional YM3812
  *
  * Improvements:
- *   - Encoder: polling + Gray-code state machine (more reliable than ISR)
+ *   - Encoder: polling + Gray-code state machine
  *   - Buttons: simple debounce
- *   - Display: only redraws changed values (much faster)
+ *   - Display: only redraws changed values
+ *   - Optional YM3812: detection + short test tone at startup
  *
  * Pins:
  *   TFT: CS=5, DC=2, RST=4, MOSI=23, SCLK=18
@@ -14,11 +15,13 @@
  *   Button: 32
  *   Encoder: CLK=33, DT=34, SW=35
  *   Buzzer: 25
+ *   YM3812 (optional): A0=16, WR=17, CS=19, RESET=21
  */
 
 #include <FastLED.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
+#include "opl2_optional.h"
 
 #define TFT_CS   5
 #define TFT_DC   2
@@ -117,7 +120,14 @@ void setup() {
   delay(120);
   playTone(1320, 80);
 
-  delay(600);
+  // Optional YM3812 test
+  opl2Init();
+  tft.setTextSize(1);
+  tft.setTextColor(opl2Present ? GC9A01A_GREEN : GC9A01A_DARKGREY);
+  tft.setCursor(40, 150);
+  tft.print(opl2Present ? "YM3812: FOUND" : "YM3812: none");
+
+  delay(800);
   tft.fillScreen(GC9A01A_BLACK);
   drawStaticLabels();
   phaseStart = millis();
@@ -137,6 +147,9 @@ void drawStaticLabels() {
   tft.setCursor(15, 130); tft.print("Rings:");
   tft.setCursor(15, 170); tft.print("Enc SW = reset");
   tft.setCursor(15, 185); tft.print("Play btn = count");
+  tft.setCursor(15, 205);
+  tft.setTextColor(opl2Present ? GC9A01A_GREEN : GC9A01A_DARKGREY);
+  tft.print(opl2Present ? "YM3812 OK" : "YM3812 --");
 }
 
 void updateDisplayValues() {
