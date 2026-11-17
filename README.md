@@ -8,7 +8,8 @@ ESP32 multi-mode arcade machine built around a **241-LED concentric WS2812 matri
 - 1.28" IPS round TFT (GC9A01)
 - Rotary encoder (CLK / DT / SW)
 - Single play button
-- YM3812 FM synthesis chip (music + SFX)
+- YM3812 FM synthesis chip (music + SFX) — optional
+- Piezo buzzer / speaker (simple tone feedback)
 
 ## Display note (important)
 The **GC9A01 is SPI-only**. It does not support I2C.
@@ -27,6 +28,7 @@ There is no reliable I2C driver for the GC9A01, and using I2C would be far too s
 | WS2812 data | 27 | |
 | Play button | 32 | Active low, INPUT_PULLUP |
 | Encoder CLK / DT / SW | 33 / 34 / 35 | |
+| Buzzer / piezo | 25 | Simple tones (set `USE_BUZZER 0` to disable) |
 | YM3812 example | A0=16, WR=17, CS=19, RESET=21 | Optional |
 
 ### GC9A01 wiring
@@ -50,6 +52,8 @@ Each sketch lives in its own folder so the Arduino IDE can open it directly:
 - `games/PhaseLock/PhaseLock.ino`
 - `games/ColorMemory/ColorMemory.ino`
 - `games/GravityWell/GravityWell.ino`
+
+All sketches include a simple buzzer option (`BUZZER_PIN 25`, controlled by `USE_BUZZER`). Score / miss events play short tones. Connect a piezo or small speaker between GPIO 25 and GND (or use a transistor if needed).
 
 `Orbital_MultiMode_ESP32.ino` (multi-mode framework) is still local and will be added in the same style when ready.
 
