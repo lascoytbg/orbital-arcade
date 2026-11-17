@@ -8,7 +8,7 @@ ESP32 multi-mode arcade machine built around a **241-LED concentric WS2812 matri
 - 1.28" IPS round TFT (GC9A01)
 - Rotary encoder (CLK / DT / SW)
 - Single play button
-- YM3812 FM synthesis chip (music + SFX) — optional
+- YM3812 FM synthesis chip (music + SFX) — **optional**
 - Piezo buzzer / speaker (simple tone feedback)
 
 ## Display note (important)
@@ -29,7 +29,7 @@ There is no reliable I2C driver for the GC9A01, and using I2C would be far too s
 | Play button | 32 | Active low, INPUT_PULLUP |
 | Encoder CLK / DT / SW | 33 / 34 / 35 | |
 | Buzzer / piezo | 25 | Simple tones (set `USE_BUZZER 0` to disable) |
-| YM3812 example | A0=16, WR=17, CS=19, RESET=21 | Optional |
+| YM3812 example | A0=16, WR=17, CS=19, RESET=21 | Optional — see `opl2_optional.h` |
 
 ### GC9A01 wiring
 | Display pin | ESP32 | Function |
@@ -45,7 +45,7 @@ There is no reliable I2C driver for the GC9A01, and using I2C would be far too s
 ## Sketches (Arduino IDE structure)
 Each sketch lives in its own folder so the Arduino IDE can open it directly:
 
-- `games/HardwareTest/HardwareTest.ino` — full hardware test (LED rings, display, button, encoder, piezo)
+- `games/HardwareTest/HardwareTest.ino` — full hardware test (LED rings, display, button, encoder, piezo, optional YM3812)
 - `games/RadialSync/RadialSync.ino`
 - `games/SequenceEcho/SequenceEcho.ino`
 - `games/OrbitDefender/OrbitDefender.ino`
@@ -54,6 +54,9 @@ Each sketch lives in its own folder so the Arduino IDE can open it directly:
 - `games/GravityWell/GravityWell.ino`
 
 All sketches include a simple buzzer option (`BUZZER_PIN 25`, controlled by `USE_BUZZER`). Score / miss events play short tones. Connect a piezo or small speaker between GPIO 25 and GND (or use a transistor if needed).
+
+### Optional YM3812
+`opl2_optional.h` provides a minimal parallel interface and a startup detection routine. `HardwareTest` includes it and shows "YM3812: FOUND" / "YM3812: none" on the display, then plays a short test tone if the chip responds. Set `#define USE_OPL2 0` to disable. A full status-bit read requires the data bus to be bidirectional; the current version is optimistic and relies on hearing the test tone.
 
 `Orbital_MultiMode_ESP32.ino` (multi-mode framework) is still local and will be added in the same style when ready.
 
