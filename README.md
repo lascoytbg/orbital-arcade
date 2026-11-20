@@ -36,7 +36,7 @@ Many modules label the SPI pins as **SDA** and **SCL**, which makes them look li
 | Encoder SW | 35 | |
 | Buzzer | 25 | |
 | OPL2 A0 | 16 | Cheerful board |
-| OPL2 LATCH | 17 | Cheerful board |
+| OPL2 LATCH | 14 | Cheerful board |
 | OPL2 RESET | 21 | Cheerful board |
 | OPL2 DATA | 22 | Cheerful board (bit-banged) |
 | OPL2 SHIFT | 26 | Cheerful board (bit-banged) |
@@ -56,7 +56,7 @@ Both devices share MOSI (23) and SCK (18). Only CS lines differ.
 | GND | GND |
 | A0 | 16 |
 | DATA | 22 |
-| LATCH | 17 |
+| LATCH | **14** |
 | SHIFT | 26 |
 | RESET | 21 |
 
@@ -91,7 +91,7 @@ Each sketch lives in its own folder:
 - `games/PhaseLock/PhaseLock.ino`
 - `games/ColorMemory/ColorMemory.ino`
 - `games/GravityWell/GravityWell.ino`
-- `games/Jukebox/Jukebox.ino` — plays .DRO/.IMF from SD; button = next track; rings visualize
+- `games/Jukebox/Jukebox.ino` — plays .VGM/.DRO/.IMF from SD; button = next track; rings visualize
 
 Shared pin definitions are in `pins.h`.
 
