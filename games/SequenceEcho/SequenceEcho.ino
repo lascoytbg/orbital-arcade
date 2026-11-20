@@ -3,6 +3,11 @@
  * Watch a short sequence of rings light up, then reproduce it by pressing
  * when the scanner is on the correct ring.
  * Encoder selects which ring you are "answering" on.
+ *
+ * Pins (see pins.h):
+ *   TFT CS=5 DC=2 RST=4  MOSI=23 SCK=18
+ *   WS2812=27  Button=32  Encoder=33/34  Buzzer=25
+ *   OPL2 A0=14 LATCH=15 RESET=21 DATA=22 SHIFT=26
  */
 
 #include <FastLED.h>
