@@ -8,7 +8,7 @@
  *   SPI MOSI=23 SCK=18 MISO=19 (shared TFT + SD)
  *   SD CS=13
  *   WS2812=27  Button=32  Encoder=33/34/35  Buzzer=25
- *   OPL2: A0=16 LATCH=17 RESET=21 DATA=22 SHIFT=26
+ *   OPL2: A0=16 LATCH=14 RESET=21 DATA=22 SHIFT=26
  */
 
 #include <FastLED.h>
