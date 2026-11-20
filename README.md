@@ -35,8 +35,8 @@ Many modules label the SPI pins as **SDA** and **SCL**, which makes them look li
 | Encoder DT | 34 | |
 | Encoder SW | 35 | |
 | Buzzer | 25 | |
-| OPL2 A0 | 16 | Cheerful board |
-| OPL2 LATCH | 15 | Cheerful board (no GPIO 17 on DEVKIT1) |
+| OPL2 A0 | 14 | Cheerful board (GPIO 16 not broken out) |
+| OPL2 LATCH | 15 | Cheerful board |
 | OPL2 RESET | 21 | Cheerful board |
 | OPL2 DATA | 22 | Cheerful board (bit-banged) |
 | OPL2 SHIFT | 26 | Cheerful board (bit-banged) |
@@ -54,9 +54,9 @@ Both devices share MOSI (23) and SCK (18). Only CS lines differ.
 |-----------|-------|
 | VCC | 3.3V (or 5V) |
 | GND | GND |
-| A0 | 16 |
+| A0 | **14** |
 | DATA | 22 |
-| LATCH | **15** |
+| LATCH | 15 |
 | SHIFT | 26 |
 | RESET | 21 |
 
