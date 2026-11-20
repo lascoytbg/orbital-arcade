@@ -1,9 +1,11 @@
 /**
  * Orbital Arcade — shared pin definitions
- * ESP32 WROOM-32
+ * ESP32 WROOM-32 / NODEMCU-ESP32 DEVKIT1 (30-pin)
  *
  * Shared SPI bus (VSPI) for TFT + SD card:
  *   MOSI = 23, SCK = 18, MISO = 19
+ *
+ * OPL2 pins chosen to avoid GPIO 17 (often missing on DEVKIT1)
  */
 
 #pragma once
@@ -34,9 +36,9 @@
 #define BUZZER_PIN     25
 
 // ── Cheerful Electronics OPL2 board ──
-// LATCH moved to 14 (no GPIO 17 on some boards)
+// Safe on DEVKIT1 (no GPIO 17)
 #define OPL2_A0        16
-#define OPL2_LATCH     14
+#define OPL2_LATCH     15
 #define OPL2_RESET     21
 #define OPL2_DATA      22
 #define OPL2_SHIFT     26
