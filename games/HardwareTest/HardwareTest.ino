@@ -1,14 +1,16 @@
 /**
  * Orbital Arcade - Full Hardware Test
- * ESP32 WROOM-32 + 241-LED WS2812 + GC9A01 + button + encoder
+ * ESP32 WROOM-32 / NODEMCU-ESP32 DEVKIT1
+ * + 241-LED WS2812 + GC9A01 + button + encoder
  * + buzzer + optional YM3812 + SD card (shared SPI)
  *
- * Pins:
+ * Pins (see pins.h):
  *   TFT CS=5 DC=2 RST=4
  *   SPI MOSI=23 SCK=18 MISO=19 (shared TFT + SD)
  *   SD CS=13
  *   WS2812=27  Button=32  Encoder=33/34/35  Buzzer=25
- *   OPL2: A0=16 LATCH=14 RESET=21 DATA=22 SHIFT=26
+ *   OPL2: A0=14 LATCH=15 RESET=21 DATA=22 SHIFT=26
+ *   (GPIO 16 not broken out on this board)
  */
 
 #include <FastLED.h>
@@ -122,7 +124,7 @@ void setup() {
   FastLED.show();
 
   pinMode(BUTTON_PIN, INPUT_PULLUP);
-  pinMode(ENCODER_SW, INPUT_PULLUP);
+  pinMode(ENCODER_SW, INPUT);  // GPIO 35 is input-only, no internal pull-up
   pinMode(ENCODER_CLK, INPUT_PULLUP);
   pinMode(ENCODER_DT, INPUT_PULLUP);
   pinMode(BUZZER_PIN, OUTPUT);
