@@ -5,8 +5,8 @@
  *
  * Board pins: VCC, GND, A0, DATA, LATCH, SHIFT, RESET
  *
- * ESP32 wiring for NODEMCU-ESP32 DEVKIT1 (30-pin, no GPIO 17):
- *   A0    → GPIO 16
+ * ESP32 wiring for NODEMCU-ESP32 DEVKIT1 (GPIO 16 not broken out):
+ *   A0    → GPIO 14
  *   LATCH → GPIO 15
  *   RESET → GPIO 21
  *   DATA  → GPIO 22
@@ -26,7 +26,7 @@
 
 #if USE_OPL2
 
-#define OPL2_A0     16
+#define OPL2_A0     14
 #define OPL2_LATCH  15
 #define OPL2_RESET  21
 #define OPL2_DATA   22
