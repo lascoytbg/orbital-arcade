@@ -1,7 +1,6 @@
 /**
  * Orbital Arcade — Jukebox
- * Loads VGM into RAM and plays it on the Cheerful YM3812.
- *
+ * Streams VGM from SD (no large malloc).
  * Button = next track. Encoder button = stop.
  *
  * NOTE: Encoder SW is on GPIO 35 (input-only, no internal pull-up).
@@ -43,12 +42,18 @@ int volume = 10;
 bool displayDirty = true;
 String statusMsg = "";
 
-#define VGM_MAX 120000
-uint8_t *vgmBuf = nullptr;
-uint32_t vgmLen = 0;
+// Streaming VGM — small buffer, track position vs file size
+File vgmFile;
+uint32_t vgmSize = 0;
 uint32_t vgmPos = 0;
+uint32_t dataOff = 0;
 unsigned long nextCmdUs = 0;
-bool vgmLoaded = false;
+bool vgmOpen = false;
+
+#define BUF_SIZE 256
+uint8_t buf[BUF_SIZE];
+int bufPos = 0;
+int bufLen = 0;
 
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
@@ -133,85 +138,75 @@ void drawUI() {
   if (name.length() > 18) name = name.substring(0, 16) + "..";
   centerText(name.c_str(), 65, 1, playing ? GC9A01A_GREEN : GC9A01A_YELLOW);
 
-  char buf[32];
-  snprintf(buf, sizeof(buf), "%d / %d", currentTrack + 1, trackCount);
-  centerText(buf, 85, 1, GC9A01A_WHITE);
+  char bufs[32];
+  snprintf(bufs, sizeof(bufs), "%d / %d", currentTrack + 1, trackCount);
+  centerText(bufs, 85, 1, GC9A01A_WHITE);
 
   centerText(playing ? "PLAYING" : "READY", 115, 2, playing ? GC9A01A_GREEN : GC9A01A_DARKGREY);
 
   if (statusMsg.length() > 0)
     centerText(statusMsg.c_str(), 145, 1, GC9A01A_ORANGE);
 
-  // free heap for debug
-  snprintf(buf, sizeof(buf), "heap %u", (unsigned)ESP.getFreeHeap());
-  centerText(buf, 165, 1, GC9A01A_DARKGREY);
+  snprintf(bufs, sizeof(bufs), "heap %u", (unsigned)ESP.getFreeHeap());
+  centerText(bufs, 165, 1, GC9A01A_DARKGREY);
 
   centerText("Btn=next  Enc=stop", 185, 1, GC9A01A_DARKGREY);
 }
 
-bool loadVgm(const char *path) {
-  if (vgmBuf) { free(vgmBuf); vgmBuf = nullptr; }
-  vgmLen = 0;
-  vgmLoaded = false;
+bool openVgm(const char *path) {
+  if (vgmOpen) { vgmFile.close(); vgmOpen = false; }
+  bufPos = 0; bufLen = 0;
 
-  File f = SD.open(path);
-  if (!f) {
+  vgmFile = SD.open(path);
+  if (!vgmFile) {
     String withSlash = String("/") + path;
-    f = SD.open(withSlash.c_str());
+    vgmFile = SD.open(withSlash.c_str());
   }
-  if (!f) { statusMsg = "open fail"; return false; }
+  if (!vgmFile) { statusMsg = "open fail"; return false; }
 
-  uint32_t sz = f.size();
-  if (sz < 0x40 || sz > VGM_MAX) {
-    f.close();
-    statusMsg = sz > VGM_MAX ? "too big" : "too small";
-    return false;
-  }
+  vgmSize = vgmFile.size();
+  if (vgmSize < 0x40) { vgmFile.close(); statusMsg = "too small"; return false; }
 
-  vgmBuf = (uint8_t*)malloc(sz);
-  if (!vgmBuf) {
-    f.close();
-    statusMsg = "no mem";
-    return false;
-  }
-
-  uint32_t got = f.read(vgmBuf, sz);
-  f.close();
-  if (got != sz) {
-    free(vgmBuf); vgmBuf = nullptr;
-    statusMsg = "read err";
-    return false;
-  }
-
-  if (vgmBuf[0] != 'V' || vgmBuf[1] != 'g' || vgmBuf[2] != 'm' || vgmBuf[3] != ' ') {
-    free(vgmBuf); vgmBuf = nullptr;
+  char sig[4];
+  if (vgmFile.read((uint8_t*)sig, 4) != 4) { vgmFile.close(); statusMsg = "read err"; return false; }
+  if (sig[0] != 'V' || sig[1] != 'g' || sig[2] != 'm' || sig[3] != ' ') {
+    vgmFile.close();
     statusMsg = "not VGM";
     return false;
   }
 
-  uint32_t rel = vgmBuf[0x34] | (vgmBuf[0x35] << 8) | (vgmBuf[0x36] << 16) | (vgmBuf[0x37] << 24);
-  uint32_t dataOff = (rel == 0) ? 0x40 : (0x34 + rel);
-  if (dataOff >= sz) dataOff = 0x40;
+  vgmFile.seek(0x34);
+  uint32_t rel = 0;
+  vgmFile.read((uint8_t*)&rel, 4);
+  dataOff = (rel == 0) ? 0x40 : (0x34 + rel);
+  if (dataOff >= vgmSize) dataOff = 0x40;
 
-  vgmLen = sz;
+  vgmFile.seek(dataOff);
   vgmPos = dataOff;
-  vgmLoaded = true;
+  vgmOpen = true;
   nextCmdUs = micros();
-  statusMsg = "loaded";
+  statusMsg = "streaming";
   return true;
 }
 
 int readVgmByte() {
-  if (!vgmLoaded || vgmPos >= vgmLen) return -1;
-  return vgmBuf[vgmPos++];
+  if (!vgmOpen || vgmPos >= vgmSize) return -1;
+  if (bufPos >= bufLen) {
+    int want = min((uint32_t)BUF_SIZE, vgmSize - vgmPos);
+    bufLen = vgmFile.read(buf, want);
+    bufPos = 0;
+    if (bufLen <= 0) return -1;
+  }
+  vgmPos++;
+  return buf[bufPos++];
 }
 
 void processVgm() {
-  if (!vgmLoaded || !playing) return;
+  if (!vgmOpen || !playing) return;
   unsigned long nowUs = micros();
 
   int budget = 32;
-  while (budget-- > 0 && vgmPos < vgmLen) {
+  while (budget-- > 0 && vgmPos < vgmSize) {
     if (nowUs < nextCmdUs) return;
 
     int cmd = readVgmByte();
@@ -257,7 +252,10 @@ void processVgm() {
         if (b < 0) return;
         size |= ((uint32_t)b << (i * 8));
       }
+      // skip data block by seeking
       vgmPos += size;
+      vgmFile.seek(vgmPos);
+      bufPos = bufLen = 0;
     }
   }
 }
@@ -266,12 +264,7 @@ void playCurrent() {
   if (trackCount == 0) return;
   if (currentTrack < 0) currentTrack = 0;
 
-  // stop any previous without the tone-kill that can race
-  playing = false;
-  vgmLoaded = false;
-  if (vgmBuf) { free(vgmBuf); vgmBuf = nullptr; }
-  vgmLen = 0;
-
+  stopPlayback();
   String name = tracks[currentTrack];
   String lower = name;
   lower.toLowerCase();
@@ -281,8 +274,8 @@ void playCurrent() {
   statusMsg = "";
 
   if (lower.endsWith(".vgm")) {
-    if (!loadVgm(name.c_str()))
-      statusMsg = "load fail";
+    if (!openVgm(name.c_str()))
+      ; // statusMsg already set by openVgm
   } else {
     statusMsg = "not VGM";
   }
@@ -292,9 +285,11 @@ void playCurrent() {
 
 void stopPlayback() {
   playing = false;
-  vgmLoaded = false;
-  if (vgmBuf) { free(vgmBuf); vgmBuf = nullptr; }
-  vgmLen = 0;
+  if (vgmOpen) {
+    vgmFile.close();
+    vgmOpen = false;
+  }
+  bufPos = bufLen = 0;
   if (opl2Present) {
     opl2Write(0xB0, 0x00);
     opl2Write(0xB1, 0x00);
@@ -306,7 +301,7 @@ void updateVisualizer() {
   unsigned long now = millis();
   FastLED.clear();
 
-  if (playing && vgmLoaded) {
+  if (playing && vgmOpen) {
     activity = activity * 0.94 + 6;
     beatPhase += 0.07;
 
@@ -347,7 +342,6 @@ void setup() {
   FastLED.show();
 
   pinMode(BUTTON_PIN, INPUT_PULLUP);
-  // GPIO 35 is input-only — no internal pull-up. External 10k to 3.3V recommended.
   pinMode(ENCODER_SW, INPUT);
   pinMode(ENCODER_CLK, INPUT_PULLUP);
   pinMode(ENCODER_DT, INPUT_PULLUP);
@@ -384,7 +378,6 @@ void loop() {
     }
   }
 
-  // Encoder switch: longer debounce, ignore if it reads low too often
   static int encLowCount = 0;
   if (digitalRead(ENCODER_SW) == LOW) {
     encLowCount++;
