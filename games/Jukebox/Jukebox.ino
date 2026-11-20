@@ -1,6 +1,6 @@
 /**
  * Orbital Arcade — Jukebox
- * Streams VGM from SD.
+ * Streams VGM and IMF from SD.
  * Button = next track. Encoder button = stop.
  *
  * NOTE: Encoder SW is on GPIO 35 (input-only, no internal pull-up).
@@ -42,6 +42,9 @@ int volume = 10;
 bool displayDirty = true;
 String statusMsg = "";
 
+enum FileType { FT_NONE, FT_VGM, FT_IMF };
+FileType fileType = FT_NONE;
+
 File vgmFile;
 uint32_t vgmSize = 0;
 uint32_t vgmPos = 0;
@@ -53,6 +56,9 @@ bool vgmOpen = false;
 uint8_t buf[BUF_SIZE];
 int bufPos = 0;
 int bufLen = 0;
+
+// IMF tick rate (common values: 700, 560, 280)
+const uint16_t IMF_HZ = 700;
 
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
@@ -119,7 +125,6 @@ void scanTracks() {
     lower.toLowerCase();
     if (lower.endsWith(".vgm") || lower.endsWith(".dro") || lower.endsWith(".imf")) {
       if (trackCount < MAX_TRACKS) {
-        // store with leading slash if missing
         if (!name.startsWith("/")) name = "/" + name;
         tracks[trackCount++] = name;
       }
@@ -138,7 +143,7 @@ void drawUI() {
 
   if (trackCount == 0) {
     centerText("No tracks", 100, 1, GC9A01A_RED);
-    centerText("Put .VGM on SD", 120, 1, GC9A01A_WHITE);
+    centerText("Put .VGM/.IMF on SD", 120, 1, GC9A01A_WHITE);
     return;
   }
 
@@ -164,33 +169,26 @@ void drawUI() {
   centerText("Btn=next  Enc=stop", 185, 1, GC9A01A_DARKGREY);
 }
 
+File openPath(const char *path) {
+  deselectTFT();
+  String p = path;
+  File f = SD.open(p.c_str());
+  if (!f && p.startsWith("/")) f = SD.open(p.substring(1).c_str());
+  if (!f && !p.startsWith("/")) f = SD.open(("/" + p).c_str());
+  if (!f) {
+    String up = p; up.toUpperCase();
+    f = SD.open(up.c_str());
+  }
+  return f;
+}
+
 bool openVgm(const char *path) {
   if (vgmOpen) { vgmFile.close(); vgmOpen = false; }
   bufPos = 0; bufLen = 0;
+  fileType = FT_NONE;
 
-  deselectTFT();
-
-  // Try several path forms
-  String p = path;
-  vgmFile = SD.open(p.c_str());
-  if (!vgmFile && p.startsWith("/")) {
-    vgmFile = SD.open(p.substring(1).c_str());
-  }
-  if (!vgmFile && !p.startsWith("/")) {
-    String withSlash = "/" + p;
-    vgmFile = SD.open(withSlash.c_str());
-  }
-  // try uppercase
-  if (!vgmFile) {
-    String up = p;
-    up.toUpperCase();
-    vgmFile = SD.open(up.c_str());
-  }
-
-  if (!vgmFile) {
-    statusMsg = String("open:") + p;
-    return false;
-  }
+  vgmFile = openPath(path);
+  if (!vgmFile) { statusMsg = String("open:") + path; return false; }
 
   vgmSize = vgmFile.size();
   if (vgmSize < 0x40) { vgmFile.close(); statusMsg = "too small"; return false; }
@@ -212,8 +210,43 @@ bool openVgm(const char *path) {
   vgmFile.seek(dataOff);
   vgmPos = dataOff;
   vgmOpen = true;
+  fileType = FT_VGM;
   nextCmdUs = micros();
-  statusMsg = "streaming";
+  statusMsg = "VGM";
+  return true;
+}
+
+bool openImf(const char *path) {
+  if (vgmOpen) { vgmFile.close(); vgmOpen = false; }
+  bufPos = 0; bufLen = 0;
+  fileType = FT_NONE;
+
+  vgmFile = openPath(path);
+  if (!vgmFile) { statusMsg = String("open:") + path; return false; }
+
+  vgmSize = vgmFile.size();
+  if (vgmSize < 4) { vgmFile.close(); statusMsg = "too small"; return false; }
+
+  // IMF type-0: raw 4-byte records from start
+  // IMF type-1: 2-byte length header then records
+  // We treat everything as type-0 starting at 0 (works for most).
+  // If the first 2 bytes look like a length that matches file size, skip them.
+  uint8_t hdr[2];
+  vgmFile.read(hdr, 2);
+  uint16_t lenWords = hdr[0] | (hdr[1] << 8);
+  if (lenWords > 0 && (uint32_t)lenWords * 4 + 2 <= vgmSize + 4) {
+    // likely type-1 header — skip it
+    vgmPos = 2;
+  } else {
+    // type-0 — rewind
+    vgmFile.seek(0);
+    vgmPos = 0;
+  }
+
+  vgmOpen = true;
+  fileType = FT_IMF;
+  nextCmdUs = micros();
+  statusMsg = "IMF";
   return true;
 }
 
@@ -230,7 +263,7 @@ int readVgmByte() {
 }
 
 void processVgm() {
-  if (!vgmOpen || !playing) return;
+  if (!vgmOpen || !playing || fileType != FT_VGM) return;
   unsigned long nowUs = micros();
 
   int budget = 32;
@@ -238,12 +271,7 @@ void processVgm() {
     if (nowUs < nextCmdUs) return;
 
     int cmd = readVgmByte();
-    if (cmd < 0) {
-      stopPlayback();
-      statusMsg = "eof";
-      displayDirty = true;
-      return;
-    }
+    if (cmd < 0) { stopPlayback(); statusMsg = "eof"; displayDirty = true; return; }
 
     if (cmd == 0x5A) {
       int reg = readVgmByte();
@@ -287,6 +315,43 @@ void processVgm() {
   }
 }
 
+void processImf() {
+  if (!vgmOpen || !playing || fileType != FT_IMF) return;
+  unsigned long nowUs = micros();
+
+  int budget = 16;
+  while (budget-- > 0 && vgmPos + 3 < vgmSize) {
+    if (nowUs < nextCmdUs) return;
+
+    int reg = readVgmByte();
+    int val = readVgmByte();
+    int dlo = readVgmByte();
+    int dhi = readVgmByte();
+    if (reg < 0 || val < 0 || dlo < 0 || dhi < 0) {
+      stopPlayback();
+      statusMsg = "eof";
+      displayDirty = true;
+      return;
+    }
+
+    if (reg < 0xFF)
+      opl2Write((uint8_t)reg, (uint8_t)val);
+    activity = min(255, activity + 20);
+
+    uint16_t delay = dlo | (dhi << 8);
+    if (delay > 0) {
+      nextCmdUs = nowUs + (unsigned long)delay * 1000000UL / IMF_HZ;
+      return;
+    }
+  }
+
+  if (vgmPos + 3 >= vgmSize) {
+    stopPlayback();
+    statusMsg = "done";
+    displayDirty = true;
+  }
+}
+
 void playCurrent() {
   if (trackCount == 0) return;
   if (currentTrack < 0) currentTrack = 0;
@@ -300,17 +365,19 @@ void playCurrent() {
   activity = 120;
   statusMsg = "";
 
-  if (lower.endsWith(".vgm")) {
+  if (lower.endsWith(".vgm"))
     openVgm(name.c_str());
-  } else {
-    statusMsg = "not VGM";
-  }
+  else if (lower.endsWith(".imf"))
+    openImf(name.c_str());
+  else
+    statusMsg = "unsupported";
 
   displayDirty = true;
 }
 
 void stopPlayback() {
   playing = false;
+  fileType = FT_NONE;
   if (vgmOpen) {
     vgmFile.close();
     vgmOpen = false;
@@ -419,7 +486,9 @@ void loop() {
     encLowCount = 0;
   }
 
-  processVgm();
+  if (fileType == FT_VGM) processVgm();
+  else if (fileType == FT_IMF) processImf();
+
   updateVisualizer();
   drawUI();
   delay(5);
