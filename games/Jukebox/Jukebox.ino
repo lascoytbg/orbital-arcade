@@ -1,6 +1,6 @@
 /**
  * Orbital Arcade — Jukebox
- * Streams VGM and IMF from SD.
+ * Loads VGM and IMF fully into RAM (avoids SD/SPI conflicts during play).
  * Button = next track. Encoder button = stop.
  *
  * NOTE: Encoder SW is on GPIO 35 (input-only, no internal pull-up).
@@ -45,19 +45,13 @@ String statusMsg = "";
 enum FileType { FT_NONE, FT_VGM, FT_IMF };
 FileType fileType = FT_NONE;
 
-File vgmFile;
+uint8_t *vgmData = nullptr;
 uint32_t vgmSize = 0;
 uint32_t vgmPos = 0;
 uint32_t dataOff = 0;
 unsigned long nextCmdUs = 0;
-bool vgmOpen = false;
 uint32_t writeCount = 0;
 uint32_t lastShownWrites = 0;
-
-#define BUF_SIZE 256
-uint8_t buf[BUF_SIZE];
-int bufPos = 0;
-int bufLen = 0;
 
 const uint16_t IMF_HZ = 700;
 
@@ -113,11 +107,62 @@ void deselectTFT() {
   digitalWrite(SD_CS, HIGH);
 }
 
-// Silence all channels and clear key-on before a track
 void opl2Silence() {
   if (!opl2Present) return;
   for (int i = 0; i < 9; i++)
     opl2Write(0xB0 + i, 0x00);
+}
+
+void freeVgm() {
+  if (vgmData) {
+    free(vgmData);
+    vgmData = nullptr;
+  }
+  vgmSize = 0;
+  vgmPos = 0;
+  fileType = FT_NONE;
+}
+
+bool loadFile(const char *path) {
+  freeVgm();
+  deselectTFT();
+
+  String p = path;
+  File f = SD.open(p.c_str());
+  if (!f && p.startsWith("/")) f = SD.open(p.substring(1).c_str());
+  if (!f && !p.startsWith("/")) f = SD.open(("/" + p).c_str());
+  if (!f) {
+    String up = p; up.toUpperCase();
+    f = SD.open(up.c_str());
+  }
+  if (!f) {
+    statusMsg = String("open:") + p;
+    return false;
+  }
+
+  uint32_t sz = f.size();
+  if (sz < 4 || sz > 200000) {
+    f.close();
+    statusMsg = "bad size";
+    return false;
+  }
+
+  vgmData = (uint8_t*)malloc(sz);
+  if (!vgmData) {
+    f.close();
+    statusMsg = "no mem";
+    return false;
+  }
+
+  uint32_t got = f.read(vgmData, sz);
+  f.close();
+  if (got != sz) {
+    freeVgm();
+    statusMsg = "read err";
+    return false;
+  }
+  vgmSize = sz;
+  return true;
 }
 
 void scanTracks() {
@@ -178,7 +223,6 @@ void drawUI() {
   centerText("Btn=next  Enc=stop", 185, 1, GC9A01A_DARKGREY);
 }
 
-// Partial update of the write counter so we don't full-clear every frame
 void updateWriteCounter() {
   if (writeCount == lastShownWrites) return;
   lastShownWrites = writeCount;
@@ -188,48 +232,16 @@ void updateWriteCounter() {
   centerText(bufs, 165, 1, GC9A01A_DARKGREY);
 }
 
-File openPath(const char *path) {
-  deselectTFT();
-  String p = path;
-  File f = SD.open(p.c_str());
-  if (!f && p.startsWith("/")) f = SD.open(p.substring(1).c_str());
-  if (!f && !p.startsWith("/")) f = SD.open(("/" + p).c_str());
-  if (!f) {
-    String up = p; up.toUpperCase();
-    f = SD.open(up.c_str());
-  }
-  return f;
-}
-
-bool openVgm(const char *path) {
-  if (vgmOpen) { vgmFile.close(); vgmOpen = false; }
-  bufPos = 0; bufLen = 0;
-  fileType = FT_NONE;
-  writeCount = 0;
-
-  vgmFile = openPath(path);
-  if (!vgmFile) { statusMsg = String("open:") + path; return false; }
-
-  vgmSize = vgmFile.size();
-  if (vgmSize < 0x40) { vgmFile.close(); statusMsg = "too small"; return false; }
-
-  char sig[4];
-  if (vgmFile.read((uint8_t*)sig, 4) != 4) { vgmFile.close(); statusMsg = "read err"; return false; }
-  if (sig[0] != 'V' || sig[1] != 'g' || sig[2] != 'm' || sig[3] != ' ') {
-    vgmFile.close();
+bool openVgm() {
+  if (!vgmData || vgmSize < 0x40) { statusMsg = "too small"; return false; }
+  if (vgmData[0] != 'V' || vgmData[1] != 'g' || vgmData[2] != 'm' || vgmData[3] != ' ') {
     statusMsg = "not VGM";
     return false;
   }
-
-  vgmFile.seek(0x34);
-  uint32_t rel = 0;
-  vgmFile.read((uint8_t*)&rel, 4);
+  uint32_t rel = vgmData[0x34] | (vgmData[0x35] << 8) | (vgmData[0x36] << 16) | (vgmData[0x37] << 24);
   dataOff = (rel == 0) ? 0x40 : (0x34 + rel);
   if (dataOff >= vgmSize) dataOff = 0x40;
-
-  vgmFile.seek(dataOff);
   vgmPos = dataOff;
-  vgmOpen = true;
   fileType = FT_VGM;
   nextCmdUs = micros();
   statusMsg = "VGM";
@@ -237,29 +249,13 @@ bool openVgm(const char *path) {
   return true;
 }
 
-bool openImf(const char *path) {
-  if (vgmOpen) { vgmFile.close(); vgmOpen = false; }
-  bufPos = 0; bufLen = 0;
-  fileType = FT_NONE;
-  writeCount = 0;
-
-  vgmFile = openPath(path);
-  if (!vgmFile) { statusMsg = String("open:") + path; return false; }
-
-  vgmSize = vgmFile.size();
-  if (vgmSize < 4) { vgmFile.close(); statusMsg = "too small"; return false; }
-
-  uint8_t hdr[2];
-  vgmFile.read(hdr, 2);
-  uint16_t lenWords = hdr[0] | (hdr[1] << 8);
-  if (lenWords > 0 && (uint32_t)lenWords * 4 + 2 <= vgmSize + 4) {
+bool openImf() {
+  if (!vgmData || vgmSize < 4) { statusMsg = "too small"; return false; }
+  uint16_t lenWords = vgmData[0] | (vgmData[1] << 8);
+  if (lenWords > 0 && (uint32_t)lenWords * 4 + 2 <= vgmSize + 4)
     vgmPos = 2;
-  } else {
-    vgmFile.seek(0);
+  else
     vgmPos = 0;
-  }
-
-  vgmOpen = true;
   fileType = FT_IMF;
   nextCmdUs = micros();
   statusMsg = "IMF";
@@ -267,40 +263,32 @@ bool openImf(const char *path) {
   return true;
 }
 
-int readVgmByte() {
-  if (!vgmOpen || vgmPos >= vgmSize) return -1;
-  if (bufPos >= bufLen) {
-    deselectTFT();
-    int want = min((uint32_t)BUF_SIZE, vgmSize - vgmPos);
-    bufLen = vgmFile.read(buf, want);
-    bufPos = 0;
-    if (bufLen <= 0) return -1;
-  }
-  vgmPos++;
-  return buf[bufPos++];
+int readByte() {
+  if (!vgmData || vgmPos >= vgmSize) return -1;
+  return vgmData[vgmPos++];
 }
 
 void processVgm() {
-  if (!vgmOpen || !playing || fileType != FT_VGM) return;
+  if (!playing || fileType != FT_VGM || !vgmData) return;
   unsigned long nowUs = micros();
 
-  int budget = 48;
+  int budget = 64;
   while (budget-- > 0 && vgmPos < vgmSize) {
     if (nowUs < nextCmdUs) return;
 
-    int cmd = readVgmByte();
+    int cmd = readByte();
     if (cmd < 0) { stopPlayback(); statusMsg = "eof"; displayDirty = true; return; }
 
     if (cmd == 0x5A) {
-      int reg = readVgmByte();
-      int val = readVgmByte();
+      int reg = readByte();
+      int val = readByte();
       if (reg < 0 || val < 0) return;
       opl2Write((uint8_t)reg, (uint8_t)val);
       writeCount++;
       activity = min(255, activity + 30);
     } else if (cmd == 0x61) {
-      int lo = readVgmByte();
-      int hi = readVgmByte();
+      int lo = readByte();
+      int hi = readByte();
       if (lo < 0 || hi < 0) return;
       uint16_t samples = lo | (hi << 8);
       nextCmdUs = nowUs + (unsigned long)samples * 1000000UL / 44100UL;
@@ -320,32 +308,30 @@ void processVgm() {
       nextCmdUs = nowUs + (unsigned long)(cmd - 0x70 + 1) * 1000000UL / 44100UL;
       return;
     } else if (cmd == 0x67) {
-      for (int i = 0; i < 6; i++) readVgmByte();
+      for (int i = 0; i < 6; i++) readByte();
       uint32_t size = 0;
       for (int i = 0; i < 4; i++) {
-        int b = readVgmByte();
+        int b = readByte();
         if (b < 0) return;
         size |= ((uint32_t)b << (i * 8));
       }
       vgmPos += size;
-      vgmFile.seek(vgmPos);
-      bufPos = bufLen = 0;
     }
   }
 }
 
 void processImf() {
-  if (!vgmOpen || !playing || fileType != FT_IMF) return;
+  if (!playing || fileType != FT_IMF || !vgmData) return;
   unsigned long nowUs = micros();
 
-  int budget = 24;
+  int budget = 32;
   while (budget-- > 0 && vgmPos + 3 < vgmSize) {
     if (nowUs < nextCmdUs) return;
 
-    int reg = readVgmByte();
-    int val = readVgmByte();
-    int dlo = readVgmByte();
-    int dhi = readVgmByte();
+    int reg = readByte();
+    int val = readByte();
+    int dlo = readByte();
+    int dhi = readByte();
     if (reg < 0 || val < 0 || dlo < 0 || dhi < 0) {
       stopPlayback();
       statusMsg = "eof";
@@ -387,24 +373,27 @@ void playCurrent() {
   statusMsg = "";
   writeCount = 0;
 
+  if (!loadFile(name.c_str())) {
+    playing = false;
+    displayDirty = true;
+    return;
+  }
+
+  bool ok = false;
   if (lower.endsWith(".vgm"))
-    openVgm(name.c_str());
+    ok = openVgm();
   else if (lower.endsWith(".imf"))
-    openImf(name.c_str());
+    ok = openImf();
   else
     statusMsg = "unsupported";
 
+  if (!ok) playing = false;
   displayDirty = true;
 }
 
 void stopPlayback() {
   playing = false;
-  fileType = FT_NONE;
-  if (vgmOpen) {
-    vgmFile.close();
-    vgmOpen = false;
-  }
-  bufPos = bufLen = 0;
+  freeVgm();
   opl2Silence();
 }
 
@@ -412,7 +401,7 @@ void updateVisualizer() {
   unsigned long now = millis();
   FastLED.clear();
 
-  if (playing && vgmOpen) {
+  if (playing && vgmData) {
     activity = activity * 0.94 + 6;
     beatPhase += 0.07;
 
