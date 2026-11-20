@@ -11,6 +11,11 @@
  *   WS2812=27  Button=32  Encoder=33/34/35  Buzzer=25
  *   OPL2: A0=14 LATCH=15 RESET=21 DATA=22 SHIFT=26
  *   (GPIO 16 not broken out on this board)
+ *
+ * ENCODER NOTE:
+ *   GPIO 34 (DT) and GPIO 35 (SW) are input-only and have NO internal pull-up.
+ *   Add external 10k pull-ups to 3.3V on both pins for reliable reading.
+ *   GPIO 33 (CLK) can use internal pull-up.
  */
 
 #include <FastLED.h>
@@ -51,8 +56,10 @@ int testPhase = 0;
 int currentRing = 0;
 unsigned long phaseStart = 0;
 
-int lastEncState = 0;
-const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+// Encoder state (interrupt-friendly)
+volatile int encDelta = 0;
+int lastClk = HIGH;
+unsigned long lastEncChange = 0;
 
 unsigned long lastBtnTime = 0;
 unsigned long lastEncSwTime = 0;
@@ -81,14 +88,14 @@ void fillRing(int ring, CRGB color) {
 
 void playTone(int freq, int ms) { tone(BUZZER_PIN, freq, ms); }
 
-int readEncoder() {
+// Simple edge-based encoder: read on CLK falling edge
+void IRAM_ATTR encoderISR() {
   int clk = digitalRead(ENCODER_CLK);
   int dt  = digitalRead(ENCODER_DT);
-  int state = (clk << 1) | dt;
-  int idx = (lastEncState << 2) | state;
-  int delta = encTable[idx & 0x0F];
-  lastEncState = state;
-  return delta;
+  if (clk == LOW && lastClk == HIGH) {
+    encDelta += (dt == HIGH) ? 1 : -1;
+  }
+  lastClk = clk;
 }
 
 int countSdFiles() {
@@ -124,14 +131,15 @@ void setup() {
   FastLED.show();
 
   pinMode(BUTTON_PIN, INPUT_PULLUP);
-  pinMode(ENCODER_SW, INPUT);  // GPIO 35 is input-only, no internal pull-up
+  pinMode(ENCODER_SW, INPUT);       // GPIO 35: no internal pull-up
   pinMode(ENCODER_CLK, INPUT_PULLUP);
-  pinMode(ENCODER_DT, INPUT_PULLUP);
+  pinMode(ENCODER_DT, INPUT);       // GPIO 34: no internal pull-up
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(SD_CS, OUTPUT);
   digitalWrite(SD_CS, HIGH);
 
-  lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
+  lastClk = digitalRead(ENCODER_CLK);
+  attachInterrupt(digitalPinToInterrupt(ENCODER_CLK), encoderISR, CHANGE);
 
   playTone(880, 80);
   delay(120);
@@ -242,9 +250,14 @@ void updateDisplayValues() {
 void loop() {
   unsigned long now = millis();
 
-  int delta = readEncoder();
-  if (delta != 0) {
+  // Consume encoder delta with light debounce
+  noInterrupts();
+  int delta = encDelta;
+  encDelta = 0;
+  interrupts();
+  if (delta != 0 && now - lastEncChange > 2) {
     encoderValue += delta;
+    lastEncChange = now;
     playTone(700, 10);
   }
 
