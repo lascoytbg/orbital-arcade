@@ -3,7 +3,7 @@
  * ESP32 WROOM-32 + 241-LED WS2812 + GC9A01 + button + encoder
  * + buzzer + optional YM3812 + SD card (shared SPI)
  *
- * Pins (see pins.h):
+ * Pins:
  *   TFT CS=5 DC=2 RST=4
  *   SPI MOSI=23 SCK=18 MISO=19 (shared TFT + SD)
  *   SD CS=13
@@ -14,13 +14,14 @@
 #include <FastLED.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
+#include <SPI.h>
+#include <SD.h>
 #include "opl2_optional.h"
 
 #define TFT_CS   5
 #define TFT_DC   2
 #define TFT_RST  4
 #define SD_CS    13
-#define SD_MISO  19
 
 #define LED_PIN          27
 #define BUTTON_PIN       32
@@ -56,6 +57,9 @@ unsigned long lastEncSwTime = 0;
 bool lastBtnState = HIGH;
 bool lastEncSwState = HIGH;
 
+bool sdOk = false;
+int sdFileCount = 0;
+
 int ringOffset(int ring) {
   int off = 0;
   for (int i = 0; i < ring; i++) off += numLeds[i];
@@ -85,6 +89,20 @@ int readEncoder() {
   return delta;
 }
 
+int countSdFiles() {
+  int count = 0;
+  File root = SD.open("/");
+  if (!root) return 0;
+  while (true) {
+    File entry = root.openNextFile();
+    if (!entry) break;
+    if (!entry.isDirectory()) count++;
+    entry.close();
+  }
+  root.close();
+  return count;
+}
+
 void setup() {
   Serial.begin(115200);
 
@@ -109,7 +127,7 @@ void setup() {
   pinMode(ENCODER_DT, INPUT_PULLUP);
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(SD_CS, OUTPUT);
-  digitalWrite(SD_CS, HIGH);   // deselect SD
+  digitalWrite(SD_CS, HIGH);
 
   lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
 
@@ -117,13 +135,28 @@ void setup() {
   delay(120);
   playTone(1320, 80);
 
+  // SD card
+  sdOk = SD.begin(SD_CS);
+  if (sdOk) sdFileCount = countSdFiles();
+
+  // YM3812
   opl2Init();
+
   tft.setTextSize(1);
+  tft.setCursor(20, 150);
+  tft.setTextColor(sdOk ? GC9A01A_GREEN : GC9A01A_RED);
+  tft.print(sdOk ? "SD: OK" : "SD: FAIL");
+  if (sdOk) {
+    tft.print(" (");
+    tft.print(sdFileCount);
+    tft.print(" files)");
+  }
+
+  tft.setCursor(20, 165);
   tft.setTextColor(opl2Present ? GC9A01A_GREEN : GC9A01A_DARKGREY);
-  tft.setCursor(40, 150);
   tft.print(opl2Present ? "YM3812: FOUND" : "YM3812: none");
 
-  delay(800);
+  delay(1200);
   tft.fillScreen(GC9A01A_BLACK);
   drawStaticLabels();
   phaseStart = millis();
@@ -137,52 +170,64 @@ void drawStaticLabels() {
 
   tft.setTextSize(1);
   tft.setTextColor(GC9A01A_WHITE);
-  tft.setCursor(15, 55);  tft.print("Button:");
-  tft.setCursor(15, 80);  tft.print("Encoder:");
-  tft.setCursor(15, 105); tft.print("Phase:");
-  tft.setCursor(15, 130); tft.print("Rings:");
-  tft.setCursor(15, 170); tft.print("Enc SW = reset");
-  tft.setCursor(15, 185); tft.print("Play btn = count");
-  tft.setCursor(15, 205);
+  tft.setCursor(15, 50);  tft.print("Button:");
+  tft.setCursor(15, 70);  tft.print("Encoder:");
+  tft.setCursor(15, 90);  tft.print("Phase:");
+  tft.setCursor(15, 110); tft.print("Rings:");
+
+  tft.setCursor(15, 140);
+  tft.setTextColor(sdOk ? GC9A01A_GREEN : GC9A01A_RED);
+  tft.print(sdOk ? "SD OK" : "SD FAIL");
+  if (sdOk) {
+    tft.setTextColor(GC9A01A_WHITE);
+    tft.print(" ");
+    tft.print(sdFileCount);
+    tft.print(" files");
+  }
+
+  tft.setCursor(15, 155);
   tft.setTextColor(opl2Present ? GC9A01A_GREEN : GC9A01A_DARKGREY);
   tft.print(opl2Present ? "YM3812 OK" : "YM3812 --");
-  tft.setCursor(15, 220);
+
+  tft.setCursor(15, 175);
   tft.setTextColor(GC9A01A_DARKGREY);
-  tft.print("SD CS=13 MISO=19");
+  tft.print("Enc SW = reset");
+  tft.setCursor(15, 190);
+  tft.print("Play btn = count");
 }
 
 void updateDisplayValues() {
   if (buttonCount != lastDisplayedBtn) {
-    tft.fillRect(80, 50, 80, 16, GC9A01A_BLACK);
+    tft.fillRect(80, 45, 80, 14, GC9A01A_BLACK);
     tft.setTextSize(1);
     tft.setTextColor(GC9A01A_YELLOW);
-    tft.setCursor(80, 55);
+    tft.setCursor(80, 50);
     tft.print(buttonCount);
     lastDisplayedBtn = buttonCount;
   }
 
   if (encoderValue != lastDisplayedEnc) {
-    tft.fillRect(80, 75, 100, 16, GC9A01A_BLACK);
+    tft.fillRect(80, 65, 100, 14, GC9A01A_BLACK);
     tft.setTextSize(1);
     tft.setTextColor(GC9A01A_GREEN);
-    tft.setCursor(80, 80);
+    tft.setCursor(80, 70);
     tft.print(encoderValue);
     lastDisplayedEnc = encoderValue;
   }
 
   if (testPhase != lastDisplayedPhase) {
-    tft.fillRect(60, 100, 120, 16, GC9A01A_BLACK);
+    tft.fillRect(60, 85, 120, 14, GC9A01A_BLACK);
     tft.setTextSize(1);
     tft.setTextColor(GC9A01A_MAGENTA);
-    tft.setCursor(60, 105);
+    tft.setCursor(60, 90);
     tft.print(testPhase == 0 ? "RING SWEEP" : "COMET");
     lastDisplayedPhase = testPhase;
   }
 
   if (currentRing != lastDisplayedRing) {
-    tft.fillRect(60, 125, 140, 16, GC9A01A_BLACK);
+    tft.fillRect(60, 105, 140, 14, GC9A01A_BLACK);
     tft.setTextSize(1);
-    tft.setCursor(60, 130);
+    tft.setCursor(60, 110);
     for (int r = 0; r < NUM_RINGS; r++) {
       tft.setTextColor(r == currentRing ? GC9A01A_YELLOW : GC9A01A_DARKGREY);
       tft.print(r);
