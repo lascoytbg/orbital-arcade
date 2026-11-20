@@ -51,13 +51,14 @@ uint32_t vgmPos = 0;
 uint32_t dataOff = 0;
 unsigned long nextCmdUs = 0;
 bool vgmOpen = false;
+uint32_t writeCount = 0;
+uint32_t lastShownWrites = 0;
 
 #define BUF_SIZE 256
 uint8_t buf[BUF_SIZE];
 int bufPos = 0;
 int bufLen = 0;
 
-// IMF tick rate (common values: 700, 560, 280)
 const uint16_t IMF_HZ = 700;
 
 unsigned long lastBtn = 0;
@@ -112,6 +113,13 @@ void deselectTFT() {
   digitalWrite(SD_CS, HIGH);
 }
 
+// Silence all channels and clear key-on before a track
+void opl2Silence() {
+  if (!opl2Present) return;
+  for (int i = 0; i < 9; i++)
+    opl2Write(0xB0 + i, 0x00);
+}
+
 void scanTracks() {
   trackCount = 0;
   deselectTFT();
@@ -163,10 +171,21 @@ void drawUI() {
     centerText(s.c_str(), 145, 1, GC9A01A_ORANGE);
   }
 
-  snprintf(bufs, sizeof(bufs), "heap %u", (unsigned)ESP.getFreeHeap());
+  snprintf(bufs, sizeof(bufs), "writes %u", (unsigned)writeCount);
   centerText(bufs, 165, 1, GC9A01A_DARKGREY);
+  lastShownWrites = writeCount;
 
   centerText("Btn=next  Enc=stop", 185, 1, GC9A01A_DARKGREY);
+}
+
+// Partial update of the write counter so we don't full-clear every frame
+void updateWriteCounter() {
+  if (writeCount == lastShownWrites) return;
+  lastShownWrites = writeCount;
+  tft.fillRect(40, 160, 160, 14, GC9A01A_BLACK);
+  char bufs[24];
+  snprintf(bufs, sizeof(bufs), "writes %u", (unsigned)writeCount);
+  centerText(bufs, 165, 1, GC9A01A_DARKGREY);
 }
 
 File openPath(const char *path) {
@@ -186,6 +205,7 @@ bool openVgm(const char *path) {
   if (vgmOpen) { vgmFile.close(); vgmOpen = false; }
   bufPos = 0; bufLen = 0;
   fileType = FT_NONE;
+  writeCount = 0;
 
   vgmFile = openPath(path);
   if (!vgmFile) { statusMsg = String("open:") + path; return false; }
@@ -213,6 +233,7 @@ bool openVgm(const char *path) {
   fileType = FT_VGM;
   nextCmdUs = micros();
   statusMsg = "VGM";
+  opl2Silence();
   return true;
 }
 
@@ -220,6 +241,7 @@ bool openImf(const char *path) {
   if (vgmOpen) { vgmFile.close(); vgmOpen = false; }
   bufPos = 0; bufLen = 0;
   fileType = FT_NONE;
+  writeCount = 0;
 
   vgmFile = openPath(path);
   if (!vgmFile) { statusMsg = String("open:") + path; return false; }
@@ -227,18 +249,12 @@ bool openImf(const char *path) {
   vgmSize = vgmFile.size();
   if (vgmSize < 4) { vgmFile.close(); statusMsg = "too small"; return false; }
 
-  // IMF type-0: raw 4-byte records from start
-  // IMF type-1: 2-byte length header then records
-  // We treat everything as type-0 starting at 0 (works for most).
-  // If the first 2 bytes look like a length that matches file size, skip them.
   uint8_t hdr[2];
   vgmFile.read(hdr, 2);
   uint16_t lenWords = hdr[0] | (hdr[1] << 8);
   if (lenWords > 0 && (uint32_t)lenWords * 4 + 2 <= vgmSize + 4) {
-    // likely type-1 header — skip it
     vgmPos = 2;
   } else {
-    // type-0 — rewind
     vgmFile.seek(0);
     vgmPos = 0;
   }
@@ -247,12 +263,14 @@ bool openImf(const char *path) {
   fileType = FT_IMF;
   nextCmdUs = micros();
   statusMsg = "IMF";
+  opl2Silence();
   return true;
 }
 
 int readVgmByte() {
   if (!vgmOpen || vgmPos >= vgmSize) return -1;
   if (bufPos >= bufLen) {
+    deselectTFT();
     int want = min((uint32_t)BUF_SIZE, vgmSize - vgmPos);
     bufLen = vgmFile.read(buf, want);
     bufPos = 0;
@@ -266,7 +284,7 @@ void processVgm() {
   if (!vgmOpen || !playing || fileType != FT_VGM) return;
   unsigned long nowUs = micros();
 
-  int budget = 32;
+  int budget = 48;
   while (budget-- > 0 && vgmPos < vgmSize) {
     if (nowUs < nextCmdUs) return;
 
@@ -278,6 +296,7 @@ void processVgm() {
       int val = readVgmByte();
       if (reg < 0 || val < 0) return;
       opl2Write((uint8_t)reg, (uint8_t)val);
+      writeCount++;
       activity = min(255, activity + 30);
     } else if (cmd == 0x61) {
       int lo = readVgmByte();
@@ -319,7 +338,7 @@ void processImf() {
   if (!vgmOpen || !playing || fileType != FT_IMF) return;
   unsigned long nowUs = micros();
 
-  int budget = 16;
+  int budget = 24;
   while (budget-- > 0 && vgmPos + 3 < vgmSize) {
     if (nowUs < nextCmdUs) return;
 
@@ -334,8 +353,10 @@ void processImf() {
       return;
     }
 
-    if (reg < 0xFF)
+    if (reg < 0xFF) {
       opl2Write((uint8_t)reg, (uint8_t)val);
+      writeCount++;
+    }
     activity = min(255, activity + 20);
 
     uint16_t delay = dlo | (dhi << 8);
@@ -364,6 +385,7 @@ void playCurrent() {
   playing = true;
   activity = 120;
   statusMsg = "";
+  writeCount = 0;
 
   if (lower.endsWith(".vgm"))
     openVgm(name.c_str());
@@ -383,11 +405,7 @@ void stopPlayback() {
     vgmOpen = false;
   }
   bufPos = bufLen = 0;
-  if (opl2Present) {
-    opl2Write(0xB0, 0x00);
-    opl2Write(0xB1, 0x00);
-    opl2Write(0xB2, 0x00);
-  }
+  opl2Silence();
 }
 
 void updateVisualizer() {
@@ -491,5 +509,6 @@ void loop() {
 
   updateVisualizer();
   drawUI();
+  updateWriteCounter();
   delay(5);
 }
