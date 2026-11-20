@@ -1,9 +1,11 @@
 /**
  * Orbital Arcade — Jukebox
  * Loads VGM into RAM and plays it on the Cheerful YM3812.
- * Rings react. Display only redraws on state change.
  *
  * Button = next track. Encoder button = stop.
+ *
+ * NOTE: Encoder SW is on GPIO 35 (input-only, no internal pull-up).
+ * Add a 10k external pull-up to 3.3V if the switch is unreliable.
  */
 
 #include <FastLED.h>
@@ -41,7 +43,6 @@ int volume = 10;
 bool displayDirty = true;
 String statusMsg = "";
 
-// VGM data held in RAM (monkey03.vgm is ~100 KB)
 #define VGM_MAX 120000
 uint8_t *vgmBuf = nullptr;
 uint32_t vgmLen = 0;
@@ -141,7 +142,11 @@ void drawUI() {
   if (statusMsg.length() > 0)
     centerText(statusMsg.c_str(), 145, 1, GC9A01A_ORANGE);
 
-  centerText("Btn=next  Enc=stop", 180, 1, GC9A01A_DARKGREY);
+  // free heap for debug
+  snprintf(buf, sizeof(buf), "heap %u", (unsigned)ESP.getFreeHeap());
+  centerText(buf, 165, 1, GC9A01A_DARKGREY);
+
+  centerText("Btn=next  Enc=stop", 185, 1, GC9A01A_DARKGREY);
 }
 
 bool loadVgm(const char *path) {
@@ -164,11 +169,19 @@ bool loadVgm(const char *path) {
   }
 
   vgmBuf = (uint8_t*)malloc(sz);
-  if (!vgmBuf) { f.close(); statusMsg = "no mem"; return false; }
+  if (!vgmBuf) {
+    f.close();
+    statusMsg = "no mem";
+    return false;
+  }
 
   uint32_t got = f.read(vgmBuf, sz);
   f.close();
-  if (got != sz) { free(vgmBuf); vgmBuf = nullptr; statusMsg = "read err"; return false; }
+  if (got != sz) {
+    free(vgmBuf); vgmBuf = nullptr;
+    statusMsg = "read err";
+    return false;
+  }
 
   if (vgmBuf[0] != 'V' || vgmBuf[1] != 'g' || vgmBuf[2] != 'm' || vgmBuf[3] != ' ') {
     free(vgmBuf); vgmBuf = nullptr;
@@ -176,7 +189,6 @@ bool loadVgm(const char *path) {
     return false;
   }
 
-  // Data offset at 0x34 (relative to 0x34)
   uint32_t rel = vgmBuf[0x34] | (vgmBuf[0x35] << 8) | (vgmBuf[0x36] << 16) | (vgmBuf[0x37] << 24);
   uint32_t dataOff = (rel == 0) ? 0x40 : (0x34 + rel);
   if (dataOff >= sz) dataOff = 0x40;
@@ -198,20 +210,25 @@ void processVgm() {
   if (!vgmLoaded || !playing) return;
   unsigned long nowUs = micros();
 
-  int budget = 48;
+  int budget = 32;
   while (budget-- > 0 && vgmPos < vgmLen) {
     if (nowUs < nextCmdUs) return;
 
     int cmd = readVgmByte();
-    if (cmd < 0) { stopPlayback(); statusMsg = "eof"; displayDirty = true; return; }
+    if (cmd < 0) {
+      stopPlayback();
+      statusMsg = "eof";
+      displayDirty = true;
+      return;
+    }
 
-    if (cmd == 0x5A) {           // YM3812
+    if (cmd == 0x5A) {
       int reg = readVgmByte();
       int val = readVgmByte();
       if (reg < 0 || val < 0) return;
       opl2Write((uint8_t)reg, (uint8_t)val);
       activity = min(255, activity + 30);
-    } else if (cmd == 0x61) {    // wait N samples
+    } else if (cmd == 0x61) {
       int lo = readVgmByte();
       int hi = readVgmByte();
       if (lo < 0 || hi < 0) return;
@@ -232,7 +249,7 @@ void processVgm() {
     } else if (cmd >= 0x70 && cmd <= 0x7F) {
       nextCmdUs = nowUs + (unsigned long)(cmd - 0x70 + 1) * 1000000UL / 44100UL;
       return;
-    } else if (cmd == 0x67) {    // data block
+    } else if (cmd == 0x67) {
       for (int i = 0; i < 6; i++) readVgmByte();
       uint32_t size = 0;
       for (int i = 0; i < 4; i++) {
@@ -249,14 +266,18 @@ void playCurrent() {
   if (trackCount == 0) return;
   if (currentTrack < 0) currentTrack = 0;
 
-  stopPlayback();
+  // stop any previous without the tone-kill that can race
+  playing = false;
+  vgmLoaded = false;
+  if (vgmBuf) { free(vgmBuf); vgmBuf = nullptr; }
+  vgmLen = 0;
+
   String name = tracks[currentTrack];
   String lower = name;
   lower.toLowerCase();
 
   playing = true;
   activity = 120;
-  vgmLoaded = false;
   statusMsg = "";
 
   if (lower.endsWith(".vgm")) {
@@ -285,7 +306,7 @@ void updateVisualizer() {
   unsigned long now = millis();
   FastLED.clear();
 
-  if (playing) {
+  if (playing && vgmLoaded) {
     activity = activity * 0.94 + 6;
     beatPhase += 0.07;
 
@@ -326,7 +347,8 @@ void setup() {
   FastLED.show();
 
   pinMode(BUTTON_PIN, INPUT_PULLUP);
-  pinMode(ENCODER_SW, INPUT_PULLUP);
+  // GPIO 35 is input-only — no internal pull-up. External 10k to 3.3V recommended.
+  pinMode(ENCODER_SW, INPUT);
   pinMode(ENCODER_CLK, INPUT_PULLUP);
   pinMode(ENCODER_DT, INPUT_PULLUP);
   pinMode(BUZZER_PIN, OUTPUT);
@@ -354,7 +376,7 @@ void loop() {
   if (delta != 0)
     volume = constrain(volume + delta, 0, 15);
 
-  if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > 350) {
+  if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > 500) {
     lastBtn = now;
     if (trackCount > 0) {
       currentTrack = (currentTrack + 1) % trackCount;
@@ -362,15 +384,22 @@ void loop() {
     }
   }
 
-  if (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 350) {
-    lastEncSw = now;
-    stopPlayback();
-    statusMsg = "stopped";
-    displayDirty = true;
+  // Encoder switch: longer debounce, ignore if it reads low too often
+  static int encLowCount = 0;
+  if (digitalRead(ENCODER_SW) == LOW) {
+    encLowCount++;
+    if (encLowCount > 8 && now - lastEncSw > 600) {
+      lastEncSw = now;
+      stopPlayback();
+      statusMsg = "stopped";
+      displayDirty = true;
+    }
+  } else {
+    encLowCount = 0;
   }
 
   processVgm();
   updateVisualizer();
   drawUI();
-  delay(2);
+  delay(5);
 }
