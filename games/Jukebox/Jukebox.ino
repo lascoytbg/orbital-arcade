@@ -1,6 +1,6 @@
 /**
  * Orbital Arcade — Jukebox
- * Plays FM (DRO/IMF) files from SD card on button press.
+ * Plays VGM (and DRO/IMF) files from SD card.
  * LED rings react to the music.
  *
  * Pins (shared SPI):
@@ -10,8 +10,8 @@
  *   WS2812=27  Button=32  Encoder=33/34/35  Buzzer=25
  *   OPL2: A0=16 LATCH=17 RESET=21 DATA=22 SHIFT=26
  *
- * Put .DRO or .IMF files in the root of the SD card.
  * Button = next track. Encoder button = stop.
+ * Put .VGM / .DRO / .IMF files in the SD card root.
  */
 
 #include <FastLED.h>
@@ -45,8 +45,13 @@ String tracks[MAX_TRACKS];
 int trackCount = 0;
 int currentTrack = -1;
 bool playing = false;
-unsigned long trackStart = 0;
 int volume = 10;
+
+// VGM player state
+File vgmFile;
+uint32_t vgmDataOffset = 0;
+unsigned long nextCmdTime = 0;
+bool vgmOpen = false;
 
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
@@ -56,6 +61,7 @@ const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 float beatPhase = 0;
 uint8_t bassLevel = 0;
 uint8_t midLevel = 0;
+uint8_t activity = 0;
 
 int ringOffset(int ring) {
   int off = 0;
@@ -93,7 +99,7 @@ void scanTracks() {
     if (!entry) break;
     String name = entry.name();
     name.toLowerCase();
-    if (name.endsWith(".dro") || name.endsWith(".imf") || name.endsWith(".vgm")) {
+    if (name.endsWith(".vgm") || name.endsWith(".dro") || name.endsWith(".imf")) {
       if (trackCount < MAX_TRACKS)
         tracks[trackCount++] = entry.name();
     }
@@ -123,20 +129,101 @@ void showTrackList() {
   if (trackCount == 0) {
     tft.setTextColor(GC9A01A_RED);
     tft.setCursor(20, 100);
-    tft.println("No .DRO/.IMF files");
+    tft.println("No .VGM/.DRO/.IMF");
+  }
+}
+
+bool openVgm(const char *path) {
+  if (vgmOpen) { vgmFile.close(); vgmOpen = false; }
+  vgmFile = SD.open(path);
+  if (!vgmFile) return false;
+
+  // Check "Vgm " signature
+  char sig[4];
+  vgmFile.read((uint8_t*)sig, 4);
+  if (sig[0] != 'V' || sig[1] != 'g' || sig[2] != 'm' || sig[3] != ' ') {
+    vgmFile.close();
+    return false;
+  }
+
+  // Data offset at 0x34 (relative to 0x34)
+  vgmFile.seek(0x34);
+  uint32_t rel = 0;
+  vgmFile.read((uint8_t*)&rel, 4);
+  vgmDataOffset = (rel == 0) ? 0x40 : (0x34 + rel);
+  vgmFile.seek(vgmDataOffset);
+
+  vgmOpen = true;
+  nextCmdTime = millis();
+  return true;
+}
+
+void processVgm() {
+  if (!vgmOpen || !playing) return;
+  unsigned long now = millis();
+  if (now < nextCmdTime) return;
+
+  // Process a few commands per frame
+  for (int n = 0; n < 8 && vgmFile.available(); n++) {
+    uint8_t cmd = vgmFile.read();
+    if (cmd == 0x5A) {           // YM3812 write
+      uint8_t reg = vgmFile.read();
+      uint8_t val = vgmFile.read();
+      opl2Write(reg, val);
+      activity = min(255, activity + 40);
+    } else if (cmd == 0x61) {    // wait N samples
+      uint16_t samples = 0;
+      vgmFile.read((uint8_t*)&samples, 2);
+      nextCmdTime = now + (samples / 44);   // ~44100 Hz → ms
+      return;
+    } else if (cmd == 0x62) {    // wait 1/60 s
+      nextCmdTime = now + 16;
+      return;
+    } else if (cmd == 0x63) {    // wait 1/50 s
+      nextCmdTime = now + 20;
+      return;
+    } else if (cmd == 0x66) {    // end
+      stopPlayback();
+      return;
+    } else if (cmd >= 0x70 && cmd <= 0x7F) {
+      nextCmdTime = now + ((cmd - 0x70 + 1) / 44);
+      return;
+    } else if (cmd == 0x67) {    // data block — skip
+      vgmFile.seek(vgmFile.position() + 6);
+      uint32_t size = 0;
+      vgmFile.read((uint8_t*)&size, 4);
+      vgmFile.seek(vgmFile.position() + size);
+    }
+    // ignore other commands
   }
 }
 
 void playCurrent() {
   if (currentTrack < 0 || currentTrack >= trackCount) return;
-  playing = true;
-  trackStart = millis();
-  opl2TestTone();
+  stopPlayback();
+  String name = tracks[currentTrack];
+  name.toLowerCase();
+  if (name.endsWith(".vgm")) {
+    if (openVgm(tracks[currentTrack].c_str())) {
+      playing = true;
+      activity = 80;
+    }
+  } else {
+    // DRO/IMF not yet implemented — short confirm tone
+    playing = true;
+    opl2TestTone();
+  }
 }
 
 void stopPlayback() {
   playing = false;
+  if (vgmOpen) {
+    vgmFile.close();
+    vgmOpen = false;
+  }
   opl2Write(0xB0, 0x00);
+  opl2Write(0xB1, 0x00);
+  opl2Write(0xB2, 0x00);
 }
 
 void updateVisualizer() {
@@ -144,25 +231,26 @@ void updateVisualizer() {
   FastLED.clear();
 
   if (playing) {
-    beatPhase += 0.08;
-    bassLevel = (sin(beatPhase) + 1.0) * 100 + 30;
-    midLevel  = (sin(beatPhase * 1.7) + 1.0) * 80 + 20;
+    activity = activity * 0.92;
+    beatPhase += 0.06 + activity * 0.001;
+    bassLevel = (sin(beatPhase) + 1.0) * 80 + activity / 3;
+    midLevel  = (sin(beatPhase * 1.5) + 1.0) * 60 + activity / 4;
 
-    uint8_t bri = map(bassLevel, 0, 230, 20, 200);
+    uint8_t bri = map(bassLevel, 0, 255, 15, 200);
     for (int r = 0; r < 3; r++)
-      fillRing(r, CHSV(160 + r * 10, 200, bri - r * 30));
+      fillRing(r, CHSV(160 + r * 8, 200, bri - r * 25));
 
     for (int r = 3; r < 6; r++) {
-      int pos = (now / (40 + r * 5)) % numLeds[r];
-      setRingPixel(r, pos, CHSV(midLevel, 255, 180));
-      setRingPixel(r, (pos + 2) % numLeds[r], CHSV(midLevel + 40, 200, 100));
+      int pos = (now / (35 + r * 4)) % numLeds[r];
+      setRingPixel(r, pos, CHSV(midLevel, 255, 160 + activity / 4));
+      setRingPixel(r, (pos + 2) % numLeds[r], CHSV(midLevel + 30, 180, 80));
     }
 
     for (int r = 6; r < NUM_RINGS; r++) {
-      if (random(10) < 3)
-        setRingPixel(r, random(numLeds[r]), CHSV(random(255), 200, 150));
+      if (random(12) < (2 + activity / 40))
+        setRingPixel(r, random(numLeds[r]), CHSV(random(255), 200, 120 + activity / 3));
     }
-    leds[totalLeds - 1] = CRGB(bassLevel, bassLevel / 2, 255 - bassLevel);
+    leds[totalLeds - 1] = CRGB(bassLevel, activity, 255 - bassLevel);
   } else {
     int pos = (now / 60) % numLeds[0];
     setRingPixel(0, pos, CRGB::Blue);
@@ -233,6 +321,7 @@ void loop() {
     showTrackList();
   }
 
+  processVgm();
   updateVisualizer();
-  delay(20);
+  delay(5);
 }
