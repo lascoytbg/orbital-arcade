@@ -5,7 +5,7 @@
  * Shared SPI bus (VSPI) for TFT + SD card:
  *   MOSI = 23, SCK = 18, MISO = 19
  *
- * OPL2 pins chosen to avoid GPIO 17 (often missing on DEVKIT1)
+ * OPL2 A0 moved to 14 because GPIO 16 is not broken out.
  */
 
 #pragma once
@@ -36,8 +36,8 @@
 #define BUZZER_PIN     25
 
 // ── Cheerful Electronics OPL2 board ──
-// Safe on DEVKIT1 (no GPIO 17)
-#define OPL2_A0        16
+// A0 = 14 (GPIO 16 not available on this board)
+#define OPL2_A0        14
 #define OPL2_LATCH     15
 #define OPL2_RESET     21
 #define OPL2_DATA      22
