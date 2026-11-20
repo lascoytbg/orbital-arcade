@@ -3,7 +3,7 @@
 ESP32 multi-mode arcade machine built around a **241-LED concentric WS2812 matrix** (rings: 60 / 48 / 40 / 32 / 24 / 16 / 12 / 8 / 1), a **1.28" round 240×240 GC9A01 TFT** in the center, a single play button, a rotary encoder, and **YM3812 (OPL2)** audio.
 
 ## Hardware
-- ESP32 WROOM-32
+- ESP32 WROOM-32 / NODEMCU-ESP32 DEVKIT1 (30-pin)
 - 241-LED circular WS2812 matrix
 - 1.28" IPS round TFT (GC9A01)
 - Rotary encoder (CLK / DT / SW)
@@ -36,7 +36,7 @@ Many modules label the SPI pins as **SDA** and **SCL**, which makes them look li
 | Encoder SW | 35 | |
 | Buzzer | 25 | |
 | OPL2 A0 | 16 | Cheerful board |
-| OPL2 LATCH | 14 | Cheerful board |
+| OPL2 LATCH | 15 | Cheerful board (no GPIO 17 on DEVKIT1) |
 | OPL2 RESET | 21 | Cheerful board |
 | OPL2 DATA | 22 | Cheerful board (bit-banged) |
 | OPL2 SHIFT | 26 | Cheerful board (bit-banged) |
@@ -56,7 +56,7 @@ Both devices share MOSI (23) and SCK (18). Only CS lines differ.
 | GND | GND |
 | A0 | 16 |
 | DATA | 22 |
-| LATCH | **14** |
+| LATCH | **15** |
 | SHIFT | 26 |
 | RESET | 21 |
 
