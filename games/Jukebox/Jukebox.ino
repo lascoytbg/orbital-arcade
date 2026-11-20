@@ -1,10 +1,9 @@
 /**
  * Orbital Arcade — Jukebox
- * Plays VGM files from SD on the Cheerful YM3812 board.
- * Rings react to the music.
+ * Loads VGM into RAM and plays it on the Cheerful YM3812.
+ * Rings react. Display only redraws on state change.
  *
  * Button = next track. Encoder button = stop.
- * Put .VGM files in the root of the SD card.
  */
 
 #include <FastLED.h>
@@ -42,14 +41,13 @@ int volume = 10;
 bool displayDirty = true;
 String statusMsg = "";
 
-// VGM player — stream from SD, process commands with proper 44100 Hz timing
-File vgmFile;
+// VGM data held in RAM (monkey03.vgm is ~100 KB)
+#define VGM_MAX 120000
+uint8_t *vgmBuf = nullptr;
+uint32_t vgmLen = 0;
 uint32_t vgmPos = 0;
-uint32_t vgmSize = 0;
 unsigned long nextCmdUs = 0;
-bool vgmOpen = false;
-bool vgmValid = false;
-uint32_t cmdCount = 0;
+bool vgmLoaded = false;
 
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
@@ -146,100 +144,95 @@ void drawUI() {
   centerText("Btn=next  Enc=stop", 180, 1, GC9A01A_DARKGREY);
 }
 
-bool openVgm(const char *path) {
-  if (vgmOpen) { vgmFile.close(); vgmOpen = false; }
+bool loadVgm(const char *path) {
+  if (vgmBuf) { free(vgmBuf); vgmBuf = nullptr; }
+  vgmLen = 0;
+  vgmLoaded = false;
 
-  // Try path as-is, then with leading slash
-  vgmFile = SD.open(path);
-  if (!vgmFile) {
+  File f = SD.open(path);
+  if (!f) {
     String withSlash = String("/") + path;
-    vgmFile = SD.open(withSlash.c_str());
+    f = SD.open(withSlash.c_str());
   }
-  if (!vgmFile) {
-    statusMsg = "open fail";
+  if (!f) { statusMsg = "open fail"; return false; }
+
+  uint32_t sz = f.size();
+  if (sz < 0x40 || sz > VGM_MAX) {
+    f.close();
+    statusMsg = sz > VGM_MAX ? "too big" : "too small";
     return false;
   }
 
-  vgmSize = vgmFile.size();
-  if (vgmSize < 0x40) { vgmFile.close(); statusMsg = "too small"; return false; }
+  vgmBuf = (uint8_t*)malloc(sz);
+  if (!vgmBuf) { f.close(); statusMsg = "no mem"; return false; }
 
-  char sig[4];
-  if (vgmFile.read((uint8_t*)sig, 4) != 4) { vgmFile.close(); return false; }
-  if (sig[0] != 'V' || sig[1] != 'g' || sig[2] != 'm' || sig[3] != ' ') {
-    vgmFile.close();
+  uint32_t got = f.read(vgmBuf, sz);
+  f.close();
+  if (got != sz) { free(vgmBuf); vgmBuf = nullptr; statusMsg = "read err"; return false; }
+
+  if (vgmBuf[0] != 'V' || vgmBuf[1] != 'g' || vgmBuf[2] != 'm' || vgmBuf[3] != ' ') {
+    free(vgmBuf); vgmBuf = nullptr;
     statusMsg = "not VGM";
     return false;
   }
 
   // Data offset at 0x34 (relative to 0x34)
-  vgmFile.seek(0x34);
-  uint32_t rel = 0;
-  vgmFile.read((uint8_t*)&rel, 4);
+  uint32_t rel = vgmBuf[0x34] | (vgmBuf[0x35] << 8) | (vgmBuf[0x36] << 16) | (vgmBuf[0x37] << 24);
   uint32_t dataOff = (rel == 0) ? 0x40 : (0x34 + rel);
-  if (dataOff >= vgmSize) dataOff = 0x40;
+  if (dataOff >= sz) dataOff = 0x40;
 
-  vgmFile.seek(dataOff);
+  vgmLen = sz;
   vgmPos = dataOff;
-  vgmOpen = true;
-  vgmValid = true;
+  vgmLoaded = true;
   nextCmdUs = micros();
-  cmdCount = 0;
-  statusMsg = "VGM ok";
+  statusMsg = "loaded";
   return true;
 }
 
-// Read one byte from the VGM stream
 int readVgmByte() {
-  if (!vgmOpen || !vgmFile.available()) return -1;
-  int b = vgmFile.read();
-  if (b >= 0) vgmPos++;
-  return b;
+  if (!vgmLoaded || vgmPos >= vgmLen) return -1;
+  return vgmBuf[vgmPos++];
 }
 
 void processVgm() {
-  if (!vgmOpen || !playing || !vgmValid) return;
+  if (!vgmLoaded || !playing) return;
   unsigned long nowUs = micros();
 
-  // Catch up if we're behind
-  int budget = 32;
-  while (budget-- > 0 && vgmFile.available()) {
+  int budget = 48;
+  while (budget-- > 0 && vgmPos < vgmLen) {
     if (nowUs < nextCmdUs) return;
 
     int cmd = readVgmByte();
-    if (cmd < 0) { stopPlayback(); displayDirty = true; return; }
+    if (cmd < 0) { stopPlayback(); statusMsg = "eof"; displayDirty = true; return; }
 
-    if (cmd == 0x5A) {           // YM3812 write
+    if (cmd == 0x5A) {           // YM3812
       int reg = readVgmByte();
       int val = readVgmByte();
       if (reg < 0 || val < 0) return;
       opl2Write((uint8_t)reg, (uint8_t)val);
-      activity = min(255, activity + 40);
-      cmdCount++;
-    } else if (cmd == 0x61) {    // wait N samples (44100 Hz)
-      uint16_t samples = 0;
+      activity = min(255, activity + 30);
+    } else if (cmd == 0x61) {    // wait N samples
       int lo = readVgmByte();
       int hi = readVgmByte();
       if (lo < 0 || hi < 0) return;
-      samples = lo | (hi << 8);
-      // 44100 samples/sec → microseconds
+      uint16_t samples = lo | (hi << 8);
       nextCmdUs = nowUs + (unsigned long)samples * 1000000UL / 44100UL;
       return;
-    } else if (cmd == 0x62) {    // wait 735 samples (~1/60 s)
+    } else if (cmd == 0x62) {
       nextCmdUs = nowUs + 16667UL;
       return;
-    } else if (cmd == 0x63) {    // wait 882 samples (~1/50 s)
+    } else if (cmd == 0x63) {
       nextCmdUs = nowUs + 20000UL;
       return;
-    } else if (cmd == 0x66) {    // end of sound data
+    } else if (cmd == 0x66) {
       stopPlayback();
       statusMsg = "done";
       displayDirty = true;
       return;
     } else if (cmd >= 0x70 && cmd <= 0x7F) {
-      // wait (cmd-0x70+1) samples
       nextCmdUs = nowUs + (unsigned long)(cmd - 0x70 + 1) * 1000000UL / 44100UL;
       return;
-    } else if (cmd == 0x67) {    // data block — skip
+    } else if (cmd == 0x67) {    // data block
       for (int i = 0; i < 6; i++) readVgmByte();
       uint32_t size = 0;
       for (int i = 0; i < 4; i++) {
@@ -247,10 +240,8 @@ void processVgm() {
         if (b < 0) return;
         size |= ((uint32_t)b << (i * 8));
       }
-      for (uint32_t i = 0; i < size && vgmFile.available(); i++)
-        readVgmByte();
+      vgmPos += size;
     }
-    // ignore other commands (0x50 SN76489, 0x5E YM2612, etc.)
   }
 }
 
@@ -265,27 +256,24 @@ void playCurrent() {
 
   playing = true;
   activity = 120;
-  vgmValid = false;
+  vgmLoaded = false;
   statusMsg = "";
 
   if (lower.endsWith(".vgm")) {
-    vgmValid = openVgm(name.c_str());
-    if (!vgmValid) statusMsg = "VGM fail";
+    if (!loadVgm(name.c_str()))
+      statusMsg = "load fail";
   } else {
     statusMsg = "not VGM";
   }
 
-  if (opl2Present) opl2TestTone();
   displayDirty = true;
 }
 
 void stopPlayback() {
   playing = false;
-  vgmValid = false;
-  if (vgmOpen) {
-    vgmFile.close();
-    vgmOpen = false;
-  }
+  vgmLoaded = false;
+  if (vgmBuf) { free(vgmBuf); vgmBuf = nullptr; }
+  vgmLen = 0;
   if (opl2Present) {
     opl2Write(0xB0, 0x00);
     opl2Write(0xB1, 0x00);
@@ -384,5 +372,5 @@ void loop() {
   processVgm();
   updateVisualizer();
   drawUI();
-  delay(5);
+  delay(2);
 }
