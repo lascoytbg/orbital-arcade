@@ -1,6 +1,6 @@
 /**
  * Orbital Arcade — Jukebox
- * Streams VGM from SD (no large malloc).
+ * Streams VGM from SD.
  * Button = next track. Encoder button = stop.
  *
  * NOTE: Encoder SW is on GPIO 35 (input-only, no internal pull-up).
@@ -42,7 +42,6 @@ int volume = 10;
 bool displayDirty = true;
 String statusMsg = "";
 
-// Streaming VGM — small buffer, track position vs file size
 File vgmFile;
 uint32_t vgmSize = 0;
 uint32_t vgmPos = 0;
@@ -102,8 +101,14 @@ int readEncoder() {
   return delta;
 }
 
+void deselectTFT() {
+  digitalWrite(TFT_CS, HIGH);
+  digitalWrite(SD_CS, HIGH);
+}
+
 void scanTracks() {
   trackCount = 0;
+  deselectTFT();
   File root = SD.open("/");
   if (!root) return;
   while (true) {
@@ -113,8 +118,11 @@ void scanTracks() {
     String lower = name;
     lower.toLowerCase();
     if (lower.endsWith(".vgm") || lower.endsWith(".dro") || lower.endsWith(".imf")) {
-      if (trackCount < MAX_TRACKS)
+      if (trackCount < MAX_TRACKS) {
+        // store with leading slash if missing
+        if (!name.startsWith("/")) name = "/" + name;
         tracks[trackCount++] = name;
+      }
     }
     entry.close();
   }
@@ -138,14 +146,17 @@ void drawUI() {
   if (name.length() > 18) name = name.substring(0, 16) + "..";
   centerText(name.c_str(), 65, 1, playing ? GC9A01A_GREEN : GC9A01A_YELLOW);
 
-  char bufs[32];
+  char bufs[40];
   snprintf(bufs, sizeof(bufs), "%d / %d", currentTrack + 1, trackCount);
   centerText(bufs, 85, 1, GC9A01A_WHITE);
 
   centerText(playing ? "PLAYING" : "READY", 115, 2, playing ? GC9A01A_GREEN : GC9A01A_DARKGREY);
 
-  if (statusMsg.length() > 0)
-    centerText(statusMsg.c_str(), 145, 1, GC9A01A_ORANGE);
+  if (statusMsg.length() > 0) {
+    String s = statusMsg;
+    if (s.length() > 20) s = s.substring(0, 18) + "..";
+    centerText(s.c_str(), 145, 1, GC9A01A_ORANGE);
+  }
 
   snprintf(bufs, sizeof(bufs), "heap %u", (unsigned)ESP.getFreeHeap());
   centerText(bufs, 165, 1, GC9A01A_DARKGREY);
@@ -157,12 +168,29 @@ bool openVgm(const char *path) {
   if (vgmOpen) { vgmFile.close(); vgmOpen = false; }
   bufPos = 0; bufLen = 0;
 
-  vgmFile = SD.open(path);
-  if (!vgmFile) {
-    String withSlash = String("/") + path;
+  deselectTFT();
+
+  // Try several path forms
+  String p = path;
+  vgmFile = SD.open(p.c_str());
+  if (!vgmFile && p.startsWith("/")) {
+    vgmFile = SD.open(p.substring(1).c_str());
+  }
+  if (!vgmFile && !p.startsWith("/")) {
+    String withSlash = "/" + p;
     vgmFile = SD.open(withSlash.c_str());
   }
-  if (!vgmFile) { statusMsg = "open fail"; return false; }
+  // try uppercase
+  if (!vgmFile) {
+    String up = p;
+    up.toUpperCase();
+    vgmFile = SD.open(up.c_str());
+  }
+
+  if (!vgmFile) {
+    statusMsg = String("open:") + p;
+    return false;
+  }
 
   vgmSize = vgmFile.size();
   if (vgmSize < 0x40) { vgmFile.close(); statusMsg = "too small"; return false; }
@@ -252,7 +280,6 @@ void processVgm() {
         if (b < 0) return;
         size |= ((uint32_t)b << (i * 8));
       }
-      // skip data block by seeking
       vgmPos += size;
       vgmFile.seek(vgmPos);
       bufPos = bufLen = 0;
@@ -274,8 +301,7 @@ void playCurrent() {
   statusMsg = "";
 
   if (lower.endsWith(".vgm")) {
-    if (!openVgm(name.c_str()))
-      ; // statusMsg already set by openVgm
+    openVgm(name.c_str());
   } else {
     statusMsg = "not VGM";
   }
@@ -346,7 +372,9 @@ void setup() {
   pinMode(ENCODER_CLK, INPUT_PULLUP);
   pinMode(ENCODER_DT, INPUT_PULLUP);
   pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(TFT_CS, OUTPUT);
   pinMode(SD_CS, OUTPUT);
+  digitalWrite(TFT_CS, HIGH);
   digitalWrite(SD_CS, HIGH);
 
   lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
