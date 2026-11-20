@@ -5,7 +5,11 @@
  * Goal: Press when multiple rings are simultaneously on their target LEDs.
  * Encoder can reverse one ring's direction.
  *
- * Pins: see pins.h (SD CS=13, MISO=19, MOSI/SCK shared with TFT)
+ * Pins (see pins.h):
+ *   TFT CS=5 DC=2 RST=4  MOSI=23 SCK=18
+ *   WS2812=27  Button=32  Encoder=33/34  Buzzer=25
+ *   SD CS=13 MISO=19 (shared SPI)
+ *   OPL2 A0=14 LATCH=15 RESET=21 DATA=22 SHIFT=26
  */
 
 #include <FastLED.h>
