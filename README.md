@@ -84,6 +84,7 @@ Both devices share MOSI (23) and SCK (18). Only CS lines differ.
 ## Sketches
 Each sketch lives in its own folder:
 
+### Games
 - `games/HardwareTest/HardwareTest.ino`
 - `games/RadialSync/RadialSync.ino`
 - `games/SequenceEcho/SequenceEcho.ino`
@@ -92,6 +93,12 @@ Each sketch lives in its own folder:
 - `games/ColorMemory/ColorMemory.ino`
 - `games/GravityWell/GravityWell.ino`
 - `games/Jukebox/Jukebox.ino` — plays .VGM/.DRO/.IMF from SD; button = next track; rings visualize
+
+### Generated music (from Interfacing YMF chat)
+- `games/CatchyArcade/CatchyArcade.ino` — catchy arcade loop
+- `games/ClassicArcade/ClassicArcade.ino` — classic arcade with drums style
+- `games/SciFiLead/SciFiLead.ino` — sci-fi strong lead
+- `games/BossBattle/BossBattle.ino` — boss battle theme
 
 Shared pin definitions are in `pins.h`.
 
