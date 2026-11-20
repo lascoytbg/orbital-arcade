@@ -4,6 +4,8 @@
  *
  * Goal: Press when multiple rings are simultaneously on their target LEDs.
  * Encoder can reverse one ring's direction.
+ *
+ * Pins: see pins.h (SD CS=13, MISO=19, MOSI/SCK shared with TFT)
  */
 
 #include <FastLED.h>
@@ -17,12 +19,14 @@
 #define BUTTON_PIN 32
 #define ENCODER_CLK 33
 #define ENCODER_DT 34
+#define SD_CS     13
+#define SD_MISO   19
 #define BUZZER_PIN 25
 #define USE_BUZZER 1
 
 const int numLeds[] = {60, 48, 40, 32, 24, 16, 12, 8, 1};
 const int totalLeds = 241;
-const int ACTIVE_RINGS = 4;   // use first 4 rings
+const int ACTIVE_RINGS = 4;
 
 CRGB leds[totalLeds];
 Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
@@ -66,6 +70,8 @@ void setup() {
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(ENCODER_CLK, INPUT_PULLUP);
   pinMode(ENCODER_DT, INPUT_PULLUP);
+  pinMode(SD_CS, OUTPUT);
+  digitalWrite(SD_CS, HIGH);
   attachInterrupt(BUTTON_PIN, btnISR, FALLING);
   attachInterrupt(ENCODER_CLK, encISR, CHANGE);
 
@@ -94,7 +100,7 @@ void loop() {
   FastLED.show();
 
   if (enc != lastEnc) {
-    dir[0] *= -1;   // reverse outermost
+    dir[0] *= -1;
     lastEnc = enc;
   }
 
