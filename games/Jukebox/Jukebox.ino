@@ -1,9 +1,10 @@
 /**
  * Orbital Arcade — Jukebox
- * Plays VGM files from SD. Rings always react when a track is selected.
+ * Plays VGM files from SD on the Cheerful YM3812 board.
+ * Rings react to the music.
  *
  * Button = next track. Encoder button = stop.
- * Text is centered for the 240x240 round GC9A01.
+ * Put .VGM files in the root of the SD card.
  */
 
 #include <FastLED.h>
@@ -39,12 +40,16 @@ int currentTrack = -1;
 bool playing = false;
 int volume = 10;
 bool displayDirty = true;
+String statusMsg = "";
 
+// VGM player — stream from SD, process commands with proper 44100 Hz timing
 File vgmFile;
-uint32_t vgmDataOffset = 0;
-unsigned long nextCmdTime = 0;
+uint32_t vgmPos = 0;
+uint32_t vgmSize = 0;
+unsigned long nextCmdUs = 0;
 bool vgmOpen = false;
 bool vgmValid = false;
+uint32_t cmdCount = 0;
 
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
@@ -71,7 +76,6 @@ void fillRing(int ring, CRGB color) {
   for (int i = 0; i < numLeds[ring]; i++) leds[off + i] = color;
 }
 
-// Center a string on the round display (safe area)
 void centerText(const char *str, int y, uint8_t size, uint16_t color) {
   tft.setTextSize(size);
   tft.setTextColor(color);
@@ -126,80 +130,127 @@ void drawUI() {
     return;
   }
 
-  // Current track name (trimmed to fit)
   String name = tracks[currentTrack >= 0 ? currentTrack : 0];
   if (name.length() > 18) name = name.substring(0, 16) + "..";
-  centerText(name.c_str(), 70, 1, playing ? GC9A01A_GREEN : GC9A01A_YELLOW);
+  centerText(name.c_str(), 65, 1, playing ? GC9A01A_GREEN : GC9A01A_YELLOW);
 
-  char buf[24];
+  char buf[32];
   snprintf(buf, sizeof(buf), "%d / %d", currentTrack + 1, trackCount);
-  centerText(buf, 95, 1, GC9A01A_WHITE);
+  centerText(buf, 85, 1, GC9A01A_WHITE);
 
-  centerText(playing ? "PLAYING" : "READY", 130, 2, playing ? GC9A01A_GREEN : GC9A01A_DARKGREY);
+  centerText(playing ? "PLAYING" : "READY", 115, 2, playing ? GC9A01A_GREEN : GC9A01A_DARKGREY);
+
+  if (statusMsg.length() > 0)
+    centerText(statusMsg.c_str(), 145, 1, GC9A01A_ORANGE);
+
   centerText("Btn=next  Enc=stop", 180, 1, GC9A01A_DARKGREY);
 }
 
 bool openVgm(const char *path) {
   if (vgmOpen) { vgmFile.close(); vgmOpen = false; }
+
+  // Try path as-is, then with leading slash
   vgmFile = SD.open(path);
-  if (!vgmFile) return false;
+  if (!vgmFile) {
+    String withSlash = String("/") + path;
+    vgmFile = SD.open(withSlash.c_str());
+  }
+  if (!vgmFile) {
+    statusMsg = "open fail";
+    return false;
+  }
+
+  vgmSize = vgmFile.size();
+  if (vgmSize < 0x40) { vgmFile.close(); statusMsg = "too small"; return false; }
 
   char sig[4];
   if (vgmFile.read((uint8_t*)sig, 4) != 4) { vgmFile.close(); return false; }
   if (sig[0] != 'V' || sig[1] != 'g' || sig[2] != 'm' || sig[3] != ' ') {
     vgmFile.close();
+    statusMsg = "not VGM";
     return false;
   }
 
+  // Data offset at 0x34 (relative to 0x34)
   vgmFile.seek(0x34);
   uint32_t rel = 0;
   vgmFile.read((uint8_t*)&rel, 4);
-  vgmDataOffset = (rel == 0) ? 0x40 : (0x34 + rel);
-  if (vgmDataOffset >= vgmFile.size()) vgmDataOffset = 0x40;
-  vgmFile.seek(vgmDataOffset);
+  uint32_t dataOff = (rel == 0) ? 0x40 : (0x34 + rel);
+  if (dataOff >= vgmSize) dataOff = 0x40;
 
+  vgmFile.seek(dataOff);
+  vgmPos = dataOff;
   vgmOpen = true;
   vgmValid = true;
-  nextCmdTime = millis();
+  nextCmdUs = micros();
+  cmdCount = 0;
+  statusMsg = "VGM ok";
   return true;
+}
+
+// Read one byte from the VGM stream
+int readVgmByte() {
+  if (!vgmOpen || !vgmFile.available()) return -1;
+  int b = vgmFile.read();
+  if (b >= 0) vgmPos++;
+  return b;
 }
 
 void processVgm() {
   if (!vgmOpen || !playing || !vgmValid) return;
-  unsigned long now = millis();
-  if (now < nextCmdTime) return;
+  unsigned long nowUs = micros();
 
-  for (int n = 0; n < 12 && vgmFile.available(); n++) {
-    uint8_t cmd = vgmFile.read();
-    if (cmd == 0x5A) {
-      uint8_t reg = vgmFile.read();
-      uint8_t val = vgmFile.read();
-      opl2Write(reg, val);
-      activity = min(255, activity + 50);
-    } else if (cmd == 0x61) {
+  // Catch up if we're behind
+  int budget = 32;
+  while (budget-- > 0 && vgmFile.available()) {
+    if (nowUs < nextCmdUs) return;
+
+    int cmd = readVgmByte();
+    if (cmd < 0) { stopPlayback(); displayDirty = true; return; }
+
+    if (cmd == 0x5A) {           // YM3812 write
+      int reg = readVgmByte();
+      int val = readVgmByte();
+      if (reg < 0 || val < 0) return;
+      opl2Write((uint8_t)reg, (uint8_t)val);
+      activity = min(255, activity + 40);
+      cmdCount++;
+    } else if (cmd == 0x61) {    // wait N samples (44100 Hz)
       uint16_t samples = 0;
-      vgmFile.read((uint8_t*)&samples, 2);
-      nextCmdTime = now + (samples / 44);
+      int lo = readVgmByte();
+      int hi = readVgmByte();
+      if (lo < 0 || hi < 0) return;
+      samples = lo | (hi << 8);
+      // 44100 samples/sec → microseconds
+      nextCmdUs = nowUs + (unsigned long)samples * 1000000UL / 44100UL;
       return;
-    } else if (cmd == 0x62) {
-      nextCmdTime = now + 16;
+    } else if (cmd == 0x62) {    // wait 735 samples (~1/60 s)
+      nextCmdUs = nowUs + 16667UL;
       return;
-    } else if (cmd == 0x63) {
-      nextCmdTime = now + 20;
+    } else if (cmd == 0x63) {    // wait 882 samples (~1/50 s)
+      nextCmdUs = nowUs + 20000UL;
       return;
-    } else if (cmd == 0x66) {
+    } else if (cmd == 0x66) {    // end of sound data
       stopPlayback();
+      statusMsg = "done";
       displayDirty = true;
       return;
     } else if (cmd >= 0x70 && cmd <= 0x7F) {
-      nextCmdTime = now + 1;
+      // wait (cmd-0x70+1) samples
+      nextCmdUs = nowUs + (unsigned long)(cmd - 0x70 + 1) * 1000000UL / 44100UL;
       return;
-    } else if (cmd == 0x67) {
-      vgmFile.seek(vgmFile.position() + 6);
+    } else if (cmd == 0x67) {    // data block — skip
+      for (int i = 0; i < 6; i++) readVgmByte();
       uint32_t size = 0;
-      vgmFile.read((uint8_t*)&size, 4);
-      vgmFile.seek(vgmFile.position() + size);
+      for (int i = 0; i < 4; i++) {
+        int b = readVgmByte();
+        if (b < 0) return;
+        size |= ((uint32_t)b << (i * 8));
+      }
+      for (uint32_t i = 0; i < size && vgmFile.available(); i++)
+        readVgmByte();
     }
+    // ignore other commands (0x50 SN76489, 0x5E YM2612, etc.)
   }
 }
 
@@ -215,11 +266,15 @@ void playCurrent() {
   playing = true;
   activity = 120;
   vgmValid = false;
+  statusMsg = "";
 
-  if (lower.endsWith(".vgm"))
+  if (lower.endsWith(".vgm")) {
     vgmValid = openVgm(name.c_str());
+    if (!vgmValid) statusMsg = "VGM fail";
+  } else {
+    statusMsg = "not VGM";
+  }
 
-  // Always give a short confirm so rings light up even if VGM fails
   if (opl2Present) opl2TestTone();
   displayDirty = true;
 }
@@ -243,35 +298,28 @@ void updateVisualizer() {
   FastLED.clear();
 
   if (playing) {
-    // Always drive effects when a track is selected
-    activity = activity * 0.94 + 8;
+    activity = activity * 0.94 + 6;
     beatPhase += 0.07;
 
     uint8_t bri = 40 + (activity / 2);
-    // Outer rings — bass pulse
     for (int r = 0; r < 3; r++)
       fillRing(r, CHSV(160 + r * 12, 220, bri - r * 20));
 
-    // Mid rings — rotating notes
     for (int r = 3; r < 6; r++) {
       int pos = (now / (30 + r * 3)) % numLeds[r];
       setRingPixel(r, pos, CHSV(80 + r * 15, 255, 200));
       setRingPixel(r, (pos + 1) % numLeds[r], CHSV(80 + r * 15, 200, 100));
-      setRingPixel(r, (pos + 3) % numLeds[r], CHSV(40, 255, 160));
     }
 
-    // Inner rings — sparkle
     for (int r = 6; r < NUM_RINGS; r++) {
-      if (random(8) < 3)
-        setRingPixel(r, random(numLeds[r]), CHSV(random(255), 200, 180));
+      if (random(10) < 3)
+        setRingPixel(r, random(numLeds[r]), CHSV(random(255), 200, 160));
     }
     leds[totalLeds - 1] = CHSV((now / 20) % 255, 255, 200);
   } else {
-    // Idle comet only when nothing is selected
     int pos = (now / 50) % numLeds[0];
     setRingPixel(0, pos, CRGB::Blue);
     setRingPixel(0, (pos + 1) % numLeds[0], CRGB(0, 0, 50));
-    setRingPixel(0, (pos + 2) % numLeds[0], CRGB(0, 0, 20));
   }
   FastLED.show();
 }
@@ -329,11 +377,12 @@ void loop() {
   if (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 350) {
     lastEncSw = now;
     stopPlayback();
+    statusMsg = "stopped";
     displayDirty = true;
   }
 
   processVgm();
   updateVisualizer();
   drawUI();
-  delay(15);
+  delay(5);
 }
