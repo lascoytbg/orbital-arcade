@@ -5,13 +5,13 @@
  *
  * Board pins: VCC, GND, A0, DATA, LATCH, SHIFT, RESET
  *
- * ESP32 wiring (no conflicts with TFT / button / encoder / buzzer):
+ * ESP32 wiring (no GPIO 17 required):
  *   A0    → GPIO 16
- *   LATCH → GPIO 17
+ *   LATCH → GPIO 14
  *   RESET → GPIO 21
- *   DATA  → GPIO 22   (MOSI)
- *   SHIFT → GPIO 26   (SCK)
- *   VCC   → 3.3V or 5V (board accepts both; 3.3V is safer with ESP32)
+ *   DATA  → GPIO 22
+ *   SHIFT → GPIO 26
+ *   VCC   → 3.3V or 5V
  *   GND   → GND
  *
  * Uses bit-banged SPI so it does not share the TFT's VSPI pins.
@@ -27,7 +27,7 @@
 #if USE_OPL2
 
 #define OPL2_A0     16
-#define OPL2_LATCH  17
+#define OPL2_LATCH  14
 #define OPL2_RESET  21
 #define OPL2_DATA   22
 #define OPL2_SHIFT  26
