@@ -91,6 +91,7 @@ Each sketch lives in its own folder:
 - `games/PhaseLock/PhaseLock.ino`
 - `games/ColorMemory/ColorMemory.ino`
 - `games/GravityWell/GravityWell.ino`
+- `games/Jukebox/Jukebox.ino` — plays .DRO/.IMF from SD; button = next track; rings visualize
 
 Shared pin definitions are in `pins.h`.
 
