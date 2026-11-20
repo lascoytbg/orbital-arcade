@@ -34,8 +34,9 @@
 #define BUZZER_PIN     25
 
 // ── Cheerful Electronics OPL2 board ──
+// LATCH moved to 14 (no GPIO 17 on some boards)
 #define OPL2_A0        16
-#define OPL2_LATCH     17
+#define OPL2_LATCH     14
 #define OPL2_RESET     21
 #define OPL2_DATA      22
 #define OPL2_SHIFT     26
