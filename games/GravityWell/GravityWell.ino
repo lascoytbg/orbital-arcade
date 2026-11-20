@@ -2,6 +2,11 @@
  * Gravity Well - Standalone test
  * A particle starts on the outer ring. Timed button presses pull it inward.
  * Mistimed presses push it back. Encoder can slightly adjust timing window feel.
+ *
+ * Pins (see pins.h):
+ *   TFT CS=5 DC=2 RST=4  MOSI=23 SCK=18
+ *   WS2812=27  Button=32  Encoder=33/34  Buzzer=25
+ *   OPL2 A0=14 LATCH=15 RESET=21 DATA=22 SHIFT=26
  */
 
 #include <FastLED.h>
