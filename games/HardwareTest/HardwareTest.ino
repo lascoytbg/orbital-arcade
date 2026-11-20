@@ -1,21 +1,14 @@
 /**
- * Orbital Arcade - Full Hardware Test (improved)
- * ESP32 WROOM-32 + 241-LED WS2812 matrix + GC9A01 round TFT
- * + button + rotary encoder + piezo + optional YM3812
+ * Orbital Arcade - Full Hardware Test
+ * ESP32 WROOM-32 + 241-LED WS2812 + GC9A01 + button + encoder
+ * + buzzer + optional YM3812 + SD card (shared SPI)
  *
- * Improvements:
- *   - Encoder: polling + Gray-code state machine
- *   - Buttons: simple debounce
- *   - Display: only redraws changed values
- *   - Optional YM3812: detection + short test tone at startup
- *
- * Pins:
- *   TFT: CS=5, DC=2, RST=4, MOSI=23, SCLK=18
- *   WS2812: 27
- *   Button: 32
- *   Encoder: CLK=33, DT=34, SW=35
- *   Buzzer: 25
- *   YM3812 (optional): A0=16, WR=17, CS=19, RESET=21
+ * Pins (see pins.h):
+ *   TFT CS=5 DC=2 RST=4
+ *   SPI MOSI=23 SCK=18 MISO=19 (shared TFT + SD)
+ *   SD CS=13
+ *   WS2812=27  Button=32  Encoder=33/34/35  Buzzer=25
+ *   OPL2: A0=16 LATCH=17 RESET=21 DATA=22 SHIFT=26
  */
 
 #include <FastLED.h>
@@ -26,6 +19,8 @@
 #define TFT_CS   5
 #define TFT_DC   2
 #define TFT_RST  4
+#define SD_CS    13
+#define SD_MISO  19
 
 #define LED_PIN          27
 #define BUTTON_PIN       32
@@ -113,6 +108,8 @@ void setup() {
   pinMode(ENCODER_CLK, INPUT_PULLUP);
   pinMode(ENCODER_DT, INPUT_PULLUP);
   pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(SD_CS, OUTPUT);
+  digitalWrite(SD_CS, HIGH);   // deselect SD
 
   lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
 
@@ -120,7 +117,6 @@ void setup() {
   delay(120);
   playTone(1320, 80);
 
-  // Optional YM3812 test
   opl2Init();
   tft.setTextSize(1);
   tft.setTextColor(opl2Present ? GC9A01A_GREEN : GC9A01A_DARKGREY);
@@ -150,6 +146,9 @@ void drawStaticLabels() {
   tft.setCursor(15, 205);
   tft.setTextColor(opl2Present ? GC9A01A_GREEN : GC9A01A_DARKGREY);
   tft.print(opl2Present ? "YM3812 OK" : "YM3812 --");
+  tft.setCursor(15, 220);
+  tft.setTextColor(GC9A01A_DARKGREY);
+  tft.print("SD CS=13 MISO=19");
 }
 
 void updateDisplayValues() {
