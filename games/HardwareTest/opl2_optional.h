@@ -5,13 +5,13 @@
  *
  * Board pins: VCC, GND, A0, DATA, LATCH, SHIFT, RESET
  *
- * ESP32 wiring (no conflicts with TFT / button / encoder / buzzer):
+ * ESP32 wiring (no GPIO 17 required):
  *   A0    → GPIO 16
- *   LATCH → GPIO 17
+ *   LATCH → GPIO 14
  *   RESET → GPIO 21
- *   DATA  → GPIO 22   (MOSI)
- *   SHIFT → GPIO 26   (SCK)
- *   VCC   → 3.3V or 5V (board accepts both; 3.3V is safer with ESP32)
+ *   DATA  → GPIO 22
+ *   SHIFT → GPIO 26
+ *   VCC   → 3.3V or 5V
  *   GND   → GND
  *
  * Uses bit-banged SPI so it does not share the TFT's VSPI pins.
@@ -27,7 +27,7 @@
 #if USE_OPL2
 
 #define OPL2_A0     16
-#define OPL2_LATCH  17
+#define OPL2_LATCH  14
 #define OPL2_RESET  21
 #define OPL2_DATA   22
 #define OPL2_SHIFT  26
@@ -44,7 +44,6 @@ void opl2ShiftOut(uint8_t value) {
 }
 
 void opl2Write(uint8_t reg, uint8_t value) {
-  // Address
   digitalWrite(OPL2_A0, LOW);
   opl2ShiftOut(reg);
   digitalWrite(OPL2_LATCH, LOW);
@@ -52,7 +51,6 @@ void opl2Write(uint8_t reg, uint8_t value) {
   digitalWrite(OPL2_LATCH, HIGH);
   delayMicroseconds(4);
 
-  // Data
   digitalWrite(OPL2_A0, HIGH);
   opl2ShiftOut(value);
   digitalWrite(OPL2_LATCH, LOW);
@@ -75,7 +73,6 @@ bool opl2Detect() {
   digitalWrite(OPL2_RESET, HIGH);
   delay(10);
 
-  // Simple timer test write
   opl2Write(0x04, 0x80);
   delay(1);
   opl2Write(0x04, 0x00);
@@ -84,12 +81,12 @@ bool opl2Detect() {
   delay(5);
   opl2Write(0x04, 0x80);
 
-  return true;   // optimistic — confirm by hearing the test tone
+  return true;
 }
 
 void opl2TestTone() {
   if (!opl2Present) return;
-  opl2Write(0x01, 0x20);   // wave select enable
+  opl2Write(0x01, 0x20);
   opl2Write(0x20, 0x01);
   opl2Write(0x23, 0x01);
   opl2Write(0x40, 0x10);
@@ -99,9 +96,9 @@ void opl2TestTone() {
   opl2Write(0x80, 0x77);
   opl2Write(0x83, 0x77);
   opl2Write(0xA0, 0x40);
-  opl2Write(0xB0, 0x32);   // key on
+  opl2Write(0xB0, 0x32);
   delay(250);
-  opl2Write(0xB0, 0x12);   // key off
+  opl2Write(0xB0, 0x12);
 }
 
 void opl2Init() {
