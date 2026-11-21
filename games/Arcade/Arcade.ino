@@ -3,6 +3,7 @@
  * All games except Jukebox, selectable with the rotary encoder.
  *
  * Menu: encoder scrolls, button launches, encoder button returns to menu.
+ * Sound effects go through the OPL2 when present, otherwise the buzzer.
  *
  * Pins (see pins.h):
  *   TFT CS=5 DC=2 RST=4  MOSI=23 SCK=18
@@ -88,9 +89,30 @@ struct Threat { int ring; int pos; unsigned long lastMove; bool active; };
 Threat threats[6];
 int cursorPos = 0;
 
-void playTone(int freq, int ms) {
+// Prefer OPL2 for SFX, fall back to buzzer
+enum Sfx { SFX_MENU, SFX_SELECT, SFX_HIT, SFX_MISS, SFX_LEVEL, SFX_SHOT };
+
+void playSfx(Sfx s) {
+  if (opl2Present) {
+    switch (s) {
+      case SFX_MENU:   opl2SfxMenu(); break;
+      case SFX_SELECT: opl2SfxSelect(); break;
+      case SFX_HIT:    opl2SfxHit(); break;
+      case SFX_MISS:   opl2SfxMiss(); break;
+      case SFX_LEVEL:  opl2SfxLevel(); break;
+      case SFX_SHOT:   opl2SfxShot(); break;
+    }
+    return;
+  }
 #if USE_BUZZER
-  tone(BUZZER_PIN, freq, ms);
+  switch (s) {
+    case SFX_MENU:   tone(BUZZER_PIN, 600, 15); break;
+    case SFX_SELECT: tone(BUZZER_PIN, 800, 20); break;
+    case SFX_HIT:    tone(BUZZER_PIN, 1200, 40); break;
+    case SFX_MISS:   tone(BUZZER_PIN, 200, 80); break;
+    case SFX_LEVEL:  tone(BUZZER_PIN, 1600, 60); break;
+    case SFX_SHOT:   tone(BUZZER_PIN, 1400, 25); break;
+  }
 #endif
 }
 
@@ -214,7 +236,7 @@ void orbitalUpdate(unsigned long now) {
   FastLED.show();
 
   int delta = readEncoder();
-  if (delta != 0) { dir[activeIdx] *= -1; playTone(600, 15); }
+  if (delta != 0) { dir[activeIdx] *= -1; playSfx(SFX_MENU); }
 
   if (buttonPressed(now)) {
     int r = ORB_RINGS[activeIdx];
@@ -223,13 +245,13 @@ void orbitalUpdate(unsigned long now) {
     if (d > n / 2) d = n - d;
     if (d <= 1) {
       score += 10 + level;
-      playTone(1200, 40);
+      playSfx(SFX_HIT);
       statusMsg = "HIT";
       activeIdx++;
-      if (activeIdx >= 3) { level++; activeIdx = 0; statusMsg = "LEVEL UP"; playTone(1600, 60); }
+      if (activeIdx >= 3) { level++; activeIdx = 0; statusMsg = "LEVEL UP"; playSfx(SFX_LEVEL); }
     } else {
       lives--;
-      playTone(200, 80);
+      playSfx(SFX_MISS);
       statusMsg = "MISS";
       if (lives <= 0) { statusMsg = "GAME OVER"; score = 0; level = 1; lives = 3; activeIdx = 0; }
     }
@@ -263,7 +285,7 @@ void radialUpdate(unsigned long now) {
   FastLED.show();
 
   int delta = readEncoder();
-  if (delta != 0) { dir[0] *= -1; playTone(500, 10); }
+  if (delta != 0) { dir[0] *= -1; playSfx(SFX_MENU); }
 
   if (buttonPressed(now)) {
     int aligned = 0;
@@ -272,8 +294,8 @@ void radialUpdate(unsigned long now) {
       if (d > numLeds[r] / 2) d = numLeds[r] - d;
       if (d <= 1) aligned++;
     }
-    if (aligned >= 3) { score++; statusMsg = "SYNC"; playTone(1200, 40); }
-    else { score = max(0, score - 1); statusMsg = "MISS"; playTone(200, 80); }
+    if (aligned >= 3) { score++; statusMsg = "SYNC"; playSfx(SFX_HIT); }
+    else { score = max(0, score - 1); statusMsg = "MISS"; playSfx(SFX_MISS); }
     displayDirty = true;
   }
   drawGameHUD("RADIAL SYNC");
@@ -315,7 +337,7 @@ void sequenceUpdate(unsigned long now) {
   int delta = readEncoder();
   if (delta != 0) {
     selectedRing = (selectedRing + delta + 6) % 6;
-    playTone(400, 10);
+    playSfx(SFX_SELECT);
   }
 
   FastLED.clear();
@@ -326,9 +348,9 @@ void sequenceUpdate(unsigned long now) {
   if (buttonPressed(now)) {
     if (selectedRing == sequence[playerStep]) {
       playerStep++;
-      if (playerStep >= seqLen) { score++; statusMsg = "OK"; playTone(1200, 40); sequenceNew(); }
+      if (playerStep >= seqLen) { score++; statusMsg = "OK"; playSfx(SFX_HIT); sequenceNew(); }
     } else {
-      statusMsg = "WRONG"; playTone(200, 80);
+      statusMsg = "WRONG"; playSfx(SFX_MISS);
       score = max(0, score - 1);
       sequenceNew();
     }
@@ -391,7 +413,7 @@ void defenderUpdate(unsigned long now) {
         threats[i].active = false;
         score++;
         statusMsg = "SHOT";
-        playTone(1200, 30);
+        playSfx(SFX_SHOT);
         displayDirty = true;
         break;
       }
@@ -410,7 +432,7 @@ void phaseUpdate(unsigned long now) {
   int delta = readEncoder();
   if (delta != 0) {
     speed[0] = constrain(speed[0] + delta * 0.05f, 0.2f, 2.5f);
-    playTone(500, 10);
+    playSfx(SFX_SELECT);
   }
 
   FastLED.clear();
@@ -433,8 +455,8 @@ void phaseUpdate(unsigned long now) {
       if (d > 0.5f) d = 1.0f - d;
       if (d > 0.08f) locked = false;
     }
-    if (locked) { score++; statusMsg = "LOCKED"; playTone(1200, 40); }
-    else { statusMsg = "UNLOCKED"; playTone(250, 60); }
+    if (locked) { score++; statusMsg = "LOCKED"; playSfx(SFX_HIT); }
+    else { statusMsg = "UNLOCKED"; playSfx(SFX_MISS); }
     displayDirty = true;
   }
   drawGameHUD("PHASE LOCK");
@@ -470,7 +492,7 @@ void colorUpdate(unsigned long now) {
   int delta = readEncoder();
   if (delta != 0) {
     selectedRing = (selectedRing + delta + 6) % 6;
-    playTone(400, 10);
+    playSfx(SFX_SELECT);
   }
 
   FastLED.clear();
@@ -479,8 +501,8 @@ void colorUpdate(unsigned long now) {
   FastLED.show();
 
   if (buttonPressed(now)) {
-    if (selectedRing == colorTarget) { score++; statusMsg = "OK"; playTone(1200, 40); }
-    else { statusMsg = "WRONG"; playTone(200, 80); score = max(0, score - 1); }
+    if (selectedRing == colorTarget) { score++; statusMsg = "OK"; playSfx(SFX_HIT); }
+    else { statusMsg = "WRONG"; playSfx(SFX_MISS); score = max(0, score - 1); }
     colorNew();
   }
   drawGameHUD("COLOR");
@@ -501,7 +523,7 @@ void gravityUpdate(unsigned long now) {
   int delta = readEncoder();
   if (delta != 0) {
     windowMs = constrain(windowMs + delta * 10, 120, 500);
-    playTone(400, 10);
+    playSfx(SFX_SELECT);
   }
 
   static unsigned long lastMove = 0;
@@ -526,17 +548,17 @@ void gravityUpdate(unsigned long now) {
         gravRing++;
         gravPos = gravPos * numLeds[gravRing] / numLeds[gravRing - 1];
         statusMsg = "IN";
-        playTone(800, 20);
+        playSfx(SFX_HIT);
       } else {
         score++;
         statusMsg = "CAPTURE";
-        playTone(1500, 100);
+        playSfx(SFX_LEVEL);
         gravRing = 0;
       }
     } else {
       if (gravRing > 0) gravRing--;
       statusMsg = "PUSH";
-      playTone(180, 50);
+      playSfx(SFX_MISS);
     }
     displayDirty = true;
   }
@@ -559,6 +581,7 @@ void launchGame(Game g) {
     default: break;
   }
   displayDirty = true;
+  playSfx(SFX_SELECT);
 }
 
 void returnToMenu() {
@@ -566,7 +589,7 @@ void returnToMenu() {
   displayDirty = true;
   FastLED.clear();
   FastLED.show();
-  playTone(400, 40);
+  playSfx(SFX_MENU);
 }
 
 void setup() {
@@ -608,7 +631,7 @@ void loop() {
     if (delta != 0) {
       menuSel = (menuSel + delta + NUM_GAMES) % NUM_GAMES;
       displayDirty = true;
-      playTone(600, 10);
+      playSfx(SFX_MENU);
     }
     if (buttonPressed(now, 300))
       launchGame((Game)menuSel);
