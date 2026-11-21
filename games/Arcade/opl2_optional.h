@@ -85,21 +85,33 @@ bool opl2Detect() {
   return true;
 }
 
+// Simple FM note on channel 0 (carrier/modulator pair 0/3)
+void opl2Note(uint16_t fnum, uint8_t block, uint8_t vol, uint8_t ms) {
+  if (!opl2Present) return;
+  opl2Write(0x20, 0x21);          // modulator: AM, mult 1
+  opl2Write(0x23, 0x21);          // carrier
+  opl2Write(0x40, vol);           // modulator volume
+  opl2Write(0x43, vol / 2);       // carrier volume
+  opl2Write(0x60, 0xF0);          // attack/decay
+  opl2Write(0x63, 0xF0);
+  opl2Write(0x80, 0x77);          // sustain/release
+  opl2Write(0x83, 0x77);
+  opl2Write(0xA0, fnum & 0xFF);
+  opl2Write(0xB0, ((block & 7) << 2) | 0x20 | ((fnum >> 8) & 3));
+  delay(ms);
+  opl2Write(0xB0, ((block & 7) << 2) | ((fnum >> 8) & 3)); // key off
+}
+
+void opl2SfxSelect() { opl2Note(0x140, 4, 0x20, 30); }
+void opl2SfxHit()    { opl2Note(0x1A0, 5, 0x10, 50); }
+void opl2SfxMiss()   { opl2Note(0x080, 2, 0x10, 80); }
+void opl2SfxLevel()  { opl2Note(0x200, 5, 0x08, 80); }
+void opl2SfxShot()   { opl2Note(0x100, 6, 0x18, 25); }
+void opl2SfxMenu()   { opl2Note(0x120, 4, 0x28, 20); }
+
 void opl2TestTone() {
   if (!opl2Present) return;
-  opl2Write(0x01, 0x20);
-  opl2Write(0x20, 0x01);
-  opl2Write(0x23, 0x01);
-  opl2Write(0x40, 0x10);
-  opl2Write(0x43, 0x00);
-  opl2Write(0x60, 0xF0);
-  opl2Write(0x63, 0xF0);
-  opl2Write(0x80, 0x77);
-  opl2Write(0x83, 0x77);
-  opl2Write(0xA0, 0x40);
-  opl2Write(0xB0, 0x32);
-  delay(250);
-  opl2Write(0xB0, 0x12);
+  opl2Note(0x140, 4, 0x10, 250);
 }
 
 void opl2Init() {
@@ -112,5 +124,11 @@ void opl2Init() {
 bool opl2Present = false;
 void opl2Init() {}
 void opl2TestTone() {}
+void opl2SfxSelect() {}
+void opl2SfxHit() {}
+void opl2SfxMiss() {}
+void opl2SfxLevel() {}
+void opl2SfxShot() {}
+void opl2SfxMenu() {}
 
 #endif
