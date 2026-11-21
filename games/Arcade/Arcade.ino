@@ -37,9 +37,10 @@ const int NUM_RINGS = 9;
 CRGB leds[totalLeds];
 Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
 
-enum Game { MENU = -1, ORBITAL = 0, RADIAL, SEQUENCE, DEFENDER, PHASE, COLOR, GRAVITY, NUM_GAMES };
+enum Game { MENU = -1, ORBITAL = 0, OBSESSION, RADIAL, SEQUENCE, DEFENDER, PHASE, COLOR, GRAVITY, NUM_GAMES };
 const char *gameNames[] = {
   "Orbital",
+  "Obsession",
   "Radial Sync",
   "Sequence Echo",
   "Orbit Defender",
@@ -85,11 +86,20 @@ int gravPos = 0;
 unsigned long lastPulse = 0;
 int windowMs = 280;
 
+// Obsession
+const int PLAY_RINGS = 8;
+int obsPos = 0;
+int obsDir = 1;
+int obsPlanet = 0;
+int obsRing = 0;
+int obsessed[8];
+uint8_t obsHue = 160;
+unsigned long obsMove = 0;
+
 struct Threat { int ring; int pos; unsigned long lastMove; bool active; };
 Threat threats[6];
 int cursorPos = 0;
 
-// Prefer OPL2 for SFX, fall back to buzzer
 enum Sfx { SFX_MENU, SFX_SELECT, SFX_HIT, SFX_MISS, SFX_LEVEL, SFX_SHOT };
 
 void playSfx(Sfx s) {
@@ -170,13 +180,13 @@ void drawMenu() {
   if (!displayDirty) return;
   displayDirty = false;
   tft.fillScreen(GC9A01A_BLACK);
-  centerText("ORBITAL", 25, 2, GC9A01A_CYAN);
-  centerText("ARCADE", 48, 2, GC9A01A_CYAN);
+  centerText("ORBITAL", 18, 2, GC9A01A_CYAN);
+  centerText("ARCADE", 38, 2, GC9A01A_CYAN);
 
   for (int i = 0; i < NUM_GAMES; i++) {
-    int y = 80 + i * 16;
+    int y = 62 + i * 15;
     if (i == menuSel) {
-      tft.fillRect(20, y - 2, 200, 14, GC9A01A_NAVY);
+      tft.fillRect(20, y - 2, 200, 13, GC9A01A_NAVY);
       centerText(gameNames[i], y, 1, GC9A01A_YELLOW);
     } else {
       centerText(gameNames[i], y, 1, GC9A01A_DARKGREY);
@@ -258,6 +268,81 @@ void orbitalUpdate(unsigned long now) {
     displayDirty = true;
   }
   drawGameHUD("ORBITAL");
+}
+
+// ── Obsession ──
+void obsessionReset(bool freshColor) {
+  obsRing = 0;
+  obsPos = random(numLeds[0]);
+  obsDir = random(2) ? 1 : -1;
+  for (int i = 0; i < PLAY_RINGS; i++) obsessed[i] = -1;
+  if (freshColor) obsHue = random(256);
+  obsPlanet = random(numLeds[0]);
+  obsMove = millis();
+  score = 0; level = 1; lives = 3;
+  statusMsg = "";
+  displayDirty = true;
+}
+
+void obsessionUpdate(unsigned long now) {
+  int speed = 50 - min(level * 3, 25) - obsRing;
+  if (speed < 18) speed = 18;
+
+  if (now - obsMove > (unsigned)speed) {
+    obsMove = now;
+    obsPos = (obsPos + obsDir + numLeds[obsRing]) % numLeds[obsRing];
+  }
+
+  FastLED.clear();
+  for (int r = 0; r < obsRing && r < PLAY_RINGS; r++) {
+    if (obsessed[r] >= 0)
+      setRingPixel(r, obsessed[r], CHSV(obsHue, 220, 140));
+  }
+  setRingPixel(obsRing, obsPlanet, CRGB(50, 50, 50));
+  setRingPixel(obsRing, obsPos, CHSV(obsHue, 255, 230));
+  setRingPixel(obsRing, (obsPos - obsDir + numLeds[obsRing]) % numLeds[obsRing],
+               CHSV(obsHue, 200, 80));
+  leds[totalLeds - 1] = CHSV(obsHue, 180, 40 + lives * 40);
+  FastLED.show();
+
+  int delta = readEncoder();
+  if (delta != 0) { obsDir *= -1; playSfx(SFX_MENU); }
+
+  if (buttonPressed(now)) {
+    int n = numLeds[obsRing];
+    int d = abs(obsPos - obsPlanet);
+    if (d > n / 2) d = n - d;
+    if (d <= 1) {
+      score += 10 + level;
+      obsessed[obsRing] = obsPlanet;
+      playSfx(SFX_HIT);
+      statusMsg = "OBSESSED";
+      obsRing++;
+      if (obsRing >= PLAY_RINGS) {
+        level++;
+        statusMsg = "CENTER";
+        playSfx(SFX_LEVEL);
+        obsHue = random(256);
+        obsRing = 0;
+        obsPos = random(numLeds[0]);
+        obsPlanet = random(numLeds[0]);
+        for (int i = 0; i < PLAY_RINGS; i++) obsessed[i] = -1;
+      } else {
+        obsPos = random(numLeds[obsRing]);
+        obsPlanet = random(numLeds[obsRing]);
+      }
+    } else {
+      lives--;
+      playSfx(SFX_MISS);
+      statusMsg = "MISS";
+      if (lives <= 0) {
+        statusMsg = "GAME OVER";
+        obsessionReset(true);
+      }
+    }
+    displayDirty = true;
+  }
+  drawGameHUD("OBSESSION");
 }
 
 // ── Radial Sync ──
@@ -565,19 +650,19 @@ void gravityUpdate(unsigned long now) {
   drawGameHUD("GRAVITY");
 }
 
-// ── Launch / return ──
 void launchGame(Game g) {
   currentGame = g;
   FastLED.clear();
   FastLED.show();
   switch (g) {
-    case ORBITAL:  orbitalReset(); break;
-    case RADIAL:   radialReset(); break;
-    case SEQUENCE: sequenceReset(); break;
-    case DEFENDER: defenderReset(); break;
-    case PHASE:    phaseReset(); break;
-    case COLOR:    colorReset(); break;
-    case GRAVITY:  gravityReset(); break;
+    case ORBITAL:    orbitalReset(); break;
+    case OBSESSION:  obsessionReset(true); break;
+    case RADIAL:     radialReset(); break;
+    case SEQUENCE:   sequenceReset(); break;
+    case DEFENDER:   defenderReset(); break;
+    case PHASE:      phaseReset(); break;
+    case COLOR:      colorReset(); break;
+    case GRAVITY:    gravityReset(); break;
     default: break;
   }
   displayDirty = true;
@@ -594,6 +679,7 @@ void returnToMenu() {
 
 void setup() {
   Serial.begin(115200);
+  randomSeed(analogRead(0) ^ millis());
 
   tft.begin();
   tft.setRotation(0);
@@ -622,7 +708,6 @@ void setup() {
 void loop() {
   unsigned long now = millis();
 
-  // Encoder button always returns to menu
   if (currentGame != MENU && encoderButtonPressed(now))
     returnToMenu();
 
@@ -638,13 +723,14 @@ void loop() {
     drawMenu();
   } else {
     switch (currentGame) {
-      case ORBITAL:  orbitalUpdate(now); break;
-      case RADIAL:   radialUpdate(now); break;
-      case SEQUENCE: sequenceUpdate(now); break;
-      case DEFENDER: defenderUpdate(now); break;
-      case PHASE:    phaseUpdate(now); break;
-      case COLOR:    colorUpdate(now); break;
-      case GRAVITY:  gravityUpdate(now); break;
+      case ORBITAL:    orbitalUpdate(now); break;
+      case OBSESSION:  obsessionUpdate(now); break;
+      case RADIAL:     radialUpdate(now); break;
+      case SEQUENCE:   sequenceUpdate(now); break;
+      case DEFENDER:   defenderUpdate(now); break;
+      case PHASE:      phaseUpdate(now); break;
+      case COLOR:      colorUpdate(now); break;
+      case GRAVITY:    gravityUpdate(now); break;
       default: break;
     }
   }
