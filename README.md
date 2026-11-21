@@ -32,8 +32,8 @@ Many modules label the SPI pins as **SDA** and **SCL**, which makes them look li
 | WS2812 data | 27 | |
 | Play button | 32 | Active low, INPUT_PULLUP |
 | Encoder CLK | 33 | |
-| Encoder DT | 34 | |
-| Encoder SW | 35 | |
+| Encoder DT | 34 | Input-only, needs external 10k pull-up |
+| Encoder SW | 35 | Input-only, needs external 10k pull-up |
 | Buzzer | 25 | |
 | OPL2 A0 | 14 | Cheerful board (GPIO 16 not broken out) |
 | OPL2 LATCH | 15 | Cheerful board |
@@ -86,6 +86,7 @@ Each sketch lives in its own folder:
 
 ### Games
 - `games/HardwareTest/HardwareTest.ino`
+- `games/Orbital/Orbital.ino` — classic timing game on 60/40/24 rings
 - `games/RadialSync/RadialSync.ino`
 - `games/SequenceEcho/SequenceEcho.ino`
 - `games/OrbitDefender/OrbitDefender.ino`
