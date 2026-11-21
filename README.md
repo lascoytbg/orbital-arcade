@@ -84,6 +84,9 @@ Both devices share MOSI (23) and SCK (18). Only CS lines differ.
 ## Sketches
 Each sketch lives in its own folder:
 
+### Combined
+- **Arcade** (`games/Arcade/`) — all playable games in one sketch with a rotary-encoder menu. Encoder scrolls, button launches, encoder button returns to the menu. Jukebox is excluded for now.
+
 ### Games
 - **HardwareTest** (`games/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
 - **Orbital** (`games/Orbital/`) — classic timing game on the 60/40/24 rings. A cursor spins; press the button when it lands on the target. Encoder reverses direction.
@@ -114,4 +117,4 @@ Classic Orbital timing mode is locked to the **60 / 40 / 24** rings.
 - ArduinoOPL2 (optional)
 
 ## Status
-Standalone game sketches are playable for mechanic testing.
+Standalone game sketches are playable for mechanic testing. The combined Arcade sketch is ready for multi-game testing.
