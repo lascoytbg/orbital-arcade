@@ -90,6 +90,7 @@ Each sketch lives in its own folder:
 ### Games
 - **HardwareTest** (`games/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
 - **Orbital** (`games/Orbital/`) — classic timing game on the 60/40/24 rings. A cursor spins; press the button when it lands on the target. Encoder reverses direction.
+- **Obsession** (`games/Obsession/`) — timing game on every ring except the center. A colored comet spins; press when it hits the random planet. The planet takes your color. Reach the center to finish. Same scoring as Orbital. Comet color changes each new game. OPL2 sound effects.
 - **RadialSync** (`games/RadialSync/`) — several rings move at once. Press when most of them are aligned on their targets. Encoder reverses one ring.
 - **SequenceEcho** (`games/SequenceEcho/`) — watch a sequence of rings light up, then reproduce it by selecting the matching ring with the encoder and confirming with the button.
 - **OrbitDefender** (`games/OrbitDefender/`) — threats drift inward from the outer rings. Aim a cursor with the encoder and fire with the button before they reach the center.
@@ -108,7 +109,8 @@ Shared pin definitions are in `pins.h`.
 
 ## LED matrix
 Outer → center: **60, 48, 40, 32, 24, 16, 12, 8, 1** (total 241).  
-Classic Orbital timing mode is locked to the **60 / 40 / 24** rings.
+Classic Orbital timing mode is locked to the **60 / 40 / 24** rings.  
+Obsession uses every ring except the single center LED.
 
 ## Libraries
 - FastLED
