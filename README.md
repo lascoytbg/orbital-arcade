@@ -85,21 +85,21 @@ Both devices share MOSI (23) and SCK (18). Only CS lines differ.
 Each sketch lives in its own folder:
 
 ### Games
-- `games/HardwareTest/HardwareTest.ino`
-- `games/Orbital/Orbital.ino` — classic timing game on 60/40/24 rings
-- `games/RadialSync/RadialSync.ino`
-- `games/SequenceEcho/SequenceEcho.ino`
-- `games/OrbitDefender/OrbitDefender.ino`
-- `games/PhaseLock/PhaseLock.ino`
-- `games/ColorMemory/ColorMemory.ino`
-- `games/GravityWell/GravityWell.ino`
-- `games/Jukebox/Jukebox.ino` — plays .VGM/.DRO/.IMF from SD; button = next track; rings visualize
+- **HardwareTest** (`games/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
+- **Orbital** (`games/Orbital/`) — classic timing game on the 60/40/24 rings. A cursor spins; press the button when it lands on the target. Encoder reverses direction.
+- **RadialSync** (`games/RadialSync/`) — several rings move at once. Press when most of them are aligned on their targets. Encoder reverses one ring.
+- **SequenceEcho** (`games/SequenceEcho/`) — watch a sequence of rings light up, then reproduce it by selecting the matching ring with the encoder and confirming with the button.
+- **OrbitDefender** (`games/OrbitDefender/`) — threats drift inward from the outer rings. Aim a cursor with the encoder and fire with the button before they reach the center.
+- **PhaseLock** (`games/PhaseLock/`) — rings spin at different speeds. Press when their relative phases line up. Encoder tweaks one ring’s speed.
+- **ColorMemory** (`games/ColorMemory/`) — rings flash a color pattern. Remember the special ring, then select it with the encoder and confirm with the button.
+- **GravityWell** (`games/GravityWell/`) — a particle orbits the outer ring. Timed button presses pull it inward; mistimed presses push it back. Encoder adjusts the timing window.
+- **Jukebox** (`games/Jukebox/`) — plays `.VGM` / `.DRO` / `.IMF` files from the SD card. Button advances the track; rings visualize the music.
 
 ### Generated music (from Interfacing YMF chat)
-- `games/CatchyArcade/CatchyArcade.ino` — catchy arcade loop
-- `games/ClassicArcade/ClassicArcade.ino` — classic arcade with drums style
-- `games/SciFiLead/SciFiLead.ino` — sci-fi strong lead
-- `games/BossBattle/BossBattle.ino` — boss battle theme
+- **CatchyArcade** (`games/CatchyArcade/`) — short looping arcade theme.
+- **ClassicArcade** (`games/ClassicArcade/`) — classic arcade style with a drums-like feel.
+- **SciFiLead** (`games/SciFiLead/`) — sci-fi lead melody.
+- **BossBattle** (`games/BossBattle/`) — heavier boss-battle theme.
 
 Shared pin definitions are in `pins.h`.
 
