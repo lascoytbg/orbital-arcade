@@ -1,24 +1,18 @@
 /**
- * Orbital — classic timing game (standalone)
- * ESP32 + 241-LED matrix + round GC9A01 + button + encoder
- * + optional YM3812 + buzzer
- *
- * Locked to the original 3 rings: 60 / 40 / 24 (outer → inner).
- * Press the button when the moving cursor is on the target LED.
- * Encoder reverses direction. Encoder button resets.
- *
- * Pins (see pins.h):
- *   TFT CS=5 DC=2 RST=4  MOSI=23 SCK=18
- *   WS2812=27  Button=32  Encoder=33/34/35  Buzzer=25
- *   OPL2 A0=14 LATCH=15 RESET=21 DATA=22 SHIFT=26
- *
- * NOTE: GPIO 34/35 are input-only. Add 10k pull-ups to 3.3V
- *       on encoder DT and SW for reliable reading.
+ * ORBITAL — standalone
+ * Intro shows the instruction and best score. Button starts.
+ * Encoder is not used. Encoder switch returns to the intro.
  */
+#define GAME_TITLE "ORBITAL"
+#define GAME_HELP "Hit the mark"
+#define PREF_NS "orbital"
+#define WIN_BLOCK 4
+const uint16_t WIN_NOTES[4] = {0x16B, 0x181, 0x1A0, 0x1C0};
 
 #include <FastLED.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
+#include <Preferences.h>
 #include "opl2_optional.h"
 
 #define TFT_CS   5
@@ -32,38 +26,37 @@
 #define BUZZER_PIN  25
 #define USE_BUZZER  1
 
-// Full matrix (outer → center)
 const int numLeds[] = {60, 48, 40, 32, 24, 16, 12, 8, 1};
 const int totalLeds = 241;
 const int NUM_RINGS = 9;
 
-// Classic Orbital uses only these three (indices into numLeds)
-const int ORBITAL_RINGS[3] = {0, 2, 4}; // 60, 40, 24
-const int ACTIVE = 3;
-
 CRGB leds[totalLeds];
 Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
+Preferences prefs;
 
-int pos[ACTIVE];
-int dir[ACTIVE];
-int target[ACTIVE];
-unsigned long lastMove[ACTIVE];
-int activeRing = 0;   // which of the 3 is currently playable
+enum Phase { INTRO, PLAY };
+Phase phase = INTRO;
+
 int score = 0;
 int level = 1;
 int lives = 3;
+int best = 0;
 bool displayDirty = true;
 String statusMsg = "";
 
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
-int lastEncState = 0;
-const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
-void playTone(int freq, int ms) {
-#if USE_BUZZER
-  tone(BUZZER_PIN, freq, ms);
-#endif
+void centerText(const char *str, int y, uint8_t size, uint16_t color) {
+  tft.setTextSize(size);
+  tft.setTextColor(color);
+  int16_t x1, y1;
+  uint16_t w, h;
+  tft.getTextBounds(str, 0, 0, &x1, &y1, &w, &h);
+  int x = (240 - w) / 2;
+  if (x < 16) x = 16;
+  tft.setCursor(x, y);
+  tft.print(str);
 }
 
 int ringOffset(int ring) {
@@ -74,182 +67,221 @@ int ringOffset(int ring) {
 
 void setRingPixel(int ring, int index, CRGB color) {
   if (ring < 0 || ring >= NUM_RINGS) return;
-  index = (index + numLeds[ring]) % numLeds[ring];
+  int n = numLeds[ring];
+  if (n <= 0) return;
+  index %= n;
+  if (index < 0) index += n;
   leds[ringOffset(ring) + index] = color;
 }
 
-void centerText(const char *str, int y, uint8_t size, uint16_t color) {
-  tft.setTextSize(size);
-  tft.setTextColor(color);
-  int16_t x1, y1;
-  uint16_t w, h;
-  tft.getTextBounds(str, 0, 0, &x1, &y1, &w, &h);
-  int x = (240 - w) / 2;
-  if (x < 20) x = 20;
-  tft.setCursor(x, y);
-  tft.print(str);
+void opl2Tone(uint16_t fnum, uint8_t block, uint8_t vol) {
+  if (!opl2Present) return;
+  opl2Write(0x20, 0x21);
+  opl2Write(0x23, 0x21);
+  opl2Write(0x40, vol);
+  opl2Write(0x43, vol / 2);
+  opl2Write(0x60, 0xA4);
+  opl2Write(0x63, 0xA4);
+  opl2Write(0x80, 0x44);
+  opl2Write(0x83, 0x44);
+  opl2Write(0xA0, fnum & 0xFF);
+  opl2Write(0xB0, ((block & 7) << 2) | 0x20 | ((fnum >> 8) & 3));
 }
 
-int readEncoder() {
-  int clk = digitalRead(ENCODER_CLK);
-  int dt  = digitalRead(ENCODER_DT);
-  int state = (clk << 1) | dt;
-  int idx = (lastEncState << 2) | state;
-  int delta = encTable[idx & 0x0F];
-  lastEncState = state;
-  return delta;
+void opl2ToneOff() {
+  if (opl2Present) opl2Write(0xB0, 0x00);
 }
 
-void resetRound() {
-  for (int i = 0; i < ACTIVE; i++) {
-    int r = ORBITAL_RINGS[i];
-    pos[i] = random(numLeds[r]);
-    dir[i] = random(2) ? 1 : -1;
-    target[i] = numLeds[r] / 2;
-    lastMove[i] = millis();
+void playSfx(int kind) {
+  if (opl2Present) {
+    if (kind == 0) opl2Tone(0x1A0, 5, 0x10);
+    else if (kind == 2) opl2Tone(0x100, 6, 0x18);
+    else opl2Tone(0x080, 2, 0x10);
+    delay(kind == 1 ? 60 : 30);
+    opl2ToneOff();
+    return;
   }
-  activeRing = 0;
+#if USE_BUZZER
+  tone(BUZZER_PIN, kind == 0 ? 1200 : (kind == 2 ? 1400 : 200), 40);
+#endif
 }
 
-void drawUI() {
+void playWinMelody() {
+  for (int i = 0; i < 4; i++) {
+    if (opl2Present) {
+      opl2Tone(WIN_NOTES[i], WIN_BLOCK + (i == 3), 0x08);
+      delay(110);
+      opl2ToneOff();
+      delay(20);
+    } else {
+#if USE_BUZZER
+      tone(BUZZER_PIN, 600 + i * 140, 90);
+      delay(120);
+#endif
+    }
+  }
+}
+
+void noteBest() {
+  if (score > best) {
+    best = score;
+    prefs.putInt("best", best);
+    statusMsg = "NEW BEST";
+  }
+}
+
+bool buttonPressed(unsigned long now, int debounce = 280) {
+  if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > (unsigned)debounce) {
+    lastBtn = now;
+    return true;
+  }
+  return false;
+}
+
+void drawIntro() {
   if (!displayDirty) return;
   displayDirty = false;
   tft.fillScreen(GC9A01A_BLACK);
-  centerText("ORBITAL", 30, 2, GC9A01A_CYAN);
+  centerText(GAME_TITLE, 50, 2, GC9A01A_CYAN);
+  centerText(GAME_HELP, 95, 1, GC9A01A_WHITE);
+  char buf[24];
+  snprintf(buf, sizeof(buf), "Best %d", best);
+  centerText(buf, 125, 2, GC9A01A_YELLOW);
+  centerText("Press to start", 170, 1, GC9A01A_GREEN);
+}
 
+void drawHUD() {
+  if (!displayDirty) return;
+  displayDirty = false;
+  tft.fillScreen(GC9A01A_BLACK);
+  centerText(GAME_TITLE, 28, 2, GC9A01A_CYAN);
   char buf[32];
   snprintf(buf, sizeof(buf), "Score %d", score);
-  centerText(buf, 70, 1, GC9A01A_WHITE);
-
-  snprintf(buf, sizeof(buf), "Level %d   Lives %d", level, lives);
-  centerText(buf, 90, 1, GC9A01A_YELLOW);
-
-  snprintf(buf, sizeof(buf), "Ring %d/3", activeRing + 1);
-  centerText(buf, 115, 2, GC9A01A_GREEN);
-
+  centerText(buf, 62, 1, GC9A01A_WHITE);
+  snprintf(buf, sizeof(buf), "Best %d", best);
+  centerText(buf, 82, 1, GC9A01A_DARKGREY);
   if (statusMsg.length() > 0) {
     String s = statusMsg;
     if (s.length() > 18) s = s.substring(0, 16) + "..";
-    centerText(s.c_str(), 150, 1, GC9A01A_ORANGE);
+    centerText(s.c_str(), 110, 1, GC9A01A_ORANGE);
   }
-
-  centerText("Btn=hit  Enc=dir", 185, 1, GC9A01A_DARKGREY);
+  centerText("EncSW = exit", 200, 1, GC9A01A_DARKGREY);
 }
 
-void setup() {
+void beginHardware() {
   Serial.begin(115200);
-
+  randomSeed(esp_random());
   tft.begin();
   tft.setRotation(0);
   tft.fillScreen(GC9A01A_BLACK);
-  centerText("ORBITAL", 100, 2, GC9A01A_CYAN);
-
+  centerText(GAME_TITLE, 100, 2, GC9A01A_CYAN);
   FastLED.addLeds<WS2812B, LED_PIN, GRB>(leds, totalLeds);
-  FastLED.setBrightness(60);
+  FastLED.setBrightness(40);
   FastLED.clear();
   FastLED.show();
-
   pinMode(BUTTON_PIN, INPUT_PULLUP);
   pinMode(ENCODER_SW, INPUT);
-  pinMode(ENCODER_CLK, INPUT_PULLUP);
-  pinMode(ENCODER_DT, INPUT);
   pinMode(BUZZER_PIN, OUTPUT);
-
-  lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
-
+  prefs.begin(PREF_NS, false);
+  best = prefs.getInt("best", 0);
   opl2Init();
-  resetRound();
+}
+
+const int ORB_RINGS[3] = {0, 2, 4};
+int pos[3], target[3];
+unsigned long lastMove[3];
+int activeIdx = 0;
+
+void resetGame() {
+  for (int i = 0; i < 3; i++) {
+    int r = ORB_RINGS[i];
+    pos[i] = 0;
+    target[i] = numLeds[r] / 2;
+    lastMove[i] = millis();
+  }
+  activeIdx = 0;
+  score = 0; level = 1; lives = 3;
+  statusMsg = "";
   displayDirty = true;
-  drawUI();
+}
+
+void playUpdate(unsigned long now) {
+  int baseSpeed = 55 - min(level * 4, 30);
+  FastLED.clear();
+  for (int i = 0; i < 3; i++) {
+    int r = ORB_RINGS[i];
+    int n = numLeds[r];
+    int spd = baseSpeed + i * 8;
+    if (i == activeIdx && now - lastMove[i] > (unsigned)spd) {
+      lastMove[i] = now;
+      pos[i]++;
+      if (pos[i] >= n) pos[i] = 0;
+    }
+    setRingPixel(r, target[i], CRGB(40, 40, 40));
+    setRingPixel(r, pos[i], (i == activeIdx) ? CHSV(160, 255, 220) : CHSV(160, 120, 60));
+  }
+  leds[totalLeds - 1] = CRGB(0, 40 + lives * 40, 0);
+  FastLED.show();
+
+  if (buttonPressed(now)) {
+    int r = ORB_RINGS[activeIdx];
+    int n = numLeds[r];
+    int d = abs(pos[activeIdx] - target[activeIdx]);
+    if (d > n / 2) d = n - d;
+    if (d <= 1) {
+      score += 10 + level;
+      playSfx(0);
+      statusMsg = "HIT";
+      activeIdx++;
+      if (activeIdx >= 3) {
+        level++;
+        activeIdx = 0;
+        statusMsg = "LEVEL";
+        noteBest();
+        playWinMelody();
+      }
+    } else {
+      lives--;
+      playSfx(1);
+      statusMsg = "MISS";
+      if (lives <= 0) {
+        statusMsg = "GAME OVER";
+        noteBest();
+        resetGame();
+        phase = INTRO;
+      }
+    }
+    displayDirty = true;
+  }
+  drawHUD();
+}
+
+void setup() {
+  beginHardware();
+  resetGame();
+  phase = INTRO;
+  displayDirty = true;
 }
 
 void loop() {
   unsigned long now = millis();
-  int baseSpeed = 55 - min(level * 4, 30);
-
-  FastLED.clear();
-
-  // Draw the three orbital rings
-  for (int i = 0; i < ACTIVE; i++) {
-    int r = ORBITAL_RINGS[i];
-    int n = numLeds[r];
-
-    // Move only the active ring (and slightly slower previous ones as trail)
-    int speed = baseSpeed + i * 8;
-    if (i == activeRing && now - lastMove[i] > speed) {
-      lastMove[i] = now;
-      pos[i] = (pos[i] + dir[i] + n) % n;
-    }
-
-    // Dim target
-    setRingPixel(r, target[i], CRGB(30, 30, 30));
-    // Cursor
-    if (i == activeRing)
-      setRingPixel(r, pos[i], CHSV(160, 255, 220));
-    else
-      setRingPixel(r, pos[i], CHSV(160, 120, 60));
-  }
-
-  // Center marker for lives
-  for (int i = 0; i < lives; i++)
-    leds[totalLeds - 1] = CRGB(0, 40 + i * 40, 0);
-
-  FastLED.show();
-
-  // Encoder reverses active direction
-  int delta = readEncoder();
-  if (delta != 0) {
-    dir[activeRing] *= -1;
-    playTone(600, 15);
-  }
-
-  // Button: hit test
-  if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > 250) {
-    lastBtn = now;
-    int r = ORBITAL_RINGS[activeRing];
-    int n = numLeds[r];
-    int d = abs(pos[activeRing] - target[activeRing]);
-    if (d > n / 2) d = n - d;
-
-    if (d <= 1) {
-      score += 10 + level;
-      playTone(1200, 40);
-      statusMsg = "HIT";
-      activeRing++;
-      if (activeRing >= ACTIVE) {
-        level++;
-        activeRing = 0;
-        statusMsg = "LEVEL UP";
-        playTone(1600, 60);
-        resetRound();
-      }
-    } else {
-      lives--;
-      playTone(200, 80);
-      statusMsg = "MISS";
-      if (lives <= 0) {
-        statusMsg = "GAME OVER";
-        score = 0;
-        level = 1;
-        lives = 3;
-        resetRound();
-      }
-    }
-    displayDirty = true;
-  }
-
-  // Encoder button resets
-  if (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 600) {
+  if (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500) {
     lastEncSw = now;
-    score = 0;
-    level = 1;
-    lives = 3;
-    statusMsg = "RESET";
-    resetRound();
+    phase = INTRO;
+    resetGame();
     displayDirty = true;
-    playTone(400, 40);
+    return;
   }
-
-  drawUI();
-  delay(8);
+  if (phase == INTRO) {
+    drawIntro();
+    if (buttonPressed(now, 300)) {
+      resetGame();
+      phase = PLAY;
+      displayDirty = true;
+    }
+    delay(8);
+    return;
+  }
+  playUpdate(now);
+  delay(6);
 }
