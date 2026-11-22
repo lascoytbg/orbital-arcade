@@ -336,7 +336,7 @@ void drawMenu() {
       centerText(gameNames[i], y, 1, GC9A01A_DARKGREY);
     }
   }
-  centerText("Enc=scroll  Btn=open", 205, 1, GC9A01A_DARKGREY);
+  centerText("Enc=move  EncSW=select", 205, 1, GC9A01A_DARKGREY);
 }
 
 void drawIntro() {
@@ -863,6 +863,17 @@ void setup() {
   displayDirty = true;
 }
 
+int pollEncoder(int samples) {
+  int sum = 0;
+  for (int i = 0; i < samples; i++) {
+    sum += readEncoder();
+    delayMicroseconds(300);
+  }
+  if (sum > 2) sum = 1;
+  if (sum < -2) sum = -1;
+  return sum;
+}
+
 void loop() {
   unsigned long now = millis();
   if (currentGame != MENU && encoderButtonPressed(now)) {
@@ -870,15 +881,20 @@ void loop() {
     return;
   }
   if (currentGame == MENU) {
-    int delta = readEncoder();
+    int delta = pollEncoder(6);
     if (delta != 0) {
       menuSel = (menuSel + delta + NUM_GAMES) % NUM_GAMES;
       displayDirty = true;
     }
-    if (buttonPressed(now, 300))
+    // Encoder button selects the game. Play button also works.
+    if (encoderButtonPressed(now) || buttonPressed(now, 300))
       launchGame((Game)menuSel);
     drawMenu();
-    attractUpdate(now);
+    static unsigned long lastAttract = 0;
+    if (now - lastAttract > 30) {
+      lastAttract = now;
+      attractUpdate(now);
+    }
   } else if (phase == INTRO) {
     drawIntro();
     if (buttonPressed(now, 300)) {
