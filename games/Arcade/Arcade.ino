@@ -2,16 +2,12 @@
  * Orbital Arcade — combined sketch
  * Menu: encoder scrolls, button opens a game.
  * Each game shows a short instruction and the high score, then waits
- * for the button. Encoder switch returns to the menu.
- * The encoder itself is not used during play.
+ * for the button. Encoder is used in play. Encoder switch returns to the menu.
  *
  * Pins:
  *   TFT CS=5 DC=2 RST=4  MOSI=23 SCK=18
  *   WS2812=27  Button=32  Encoder=33/34/35  Buzzer=25
  *   OPL2 A0=14 LATCH=15 RESET=21 DATA=22 SHIFT=26
- *
- * NOTE: GPIO 34/35 are input-only. Add 10k pull-ups to 3.3V
- *       on encoder DT and SW.
  */
 
 #include <FastLED.h>
@@ -47,14 +43,14 @@ const char *gameNames[] = {
   "Defender", "Phase Lock", "Color", "Gravity"
 };
 const char *gameHelp[] = {
-  "Hit the mark",
-  "Hit the planet",
-  "Align the rings",
-  "Repeat the rings",
-  "Shoot the threats",
-  "Press when aligned",
-  "Find the red ring",
-  "Pulse to pull in"
+  "Enc=dir  Btn=hit",
+  "Enc=dir  Btn=hit",
+  "Enc=dir  Btn=sync",
+  "Enc=pick  Btn=ok",
+  "Enc=aim  Btn=shoot",
+  "Enc=speed  Btn=lock",
+  "Enc=pick  Btn=ok",
+  "Enc=window  Btn=pulse"
 };
 
 Game currentGame = MENU;
@@ -96,6 +92,7 @@ int windowMs = 280;
 
 const int PLAY_RINGS = 8;
 int obsPos = 0;
+int obsDir = 1;
 int obsPlanet = 0;
 int obsRing = 0;
 int obsessed[8];
@@ -178,7 +175,6 @@ void opl2ToneOff() {
 }
 
 void playSfx(int kind) {
-  // 0 hit, 1 miss, 2 shot, 3 menu
   if (opl2Present) {
     if (kind == 0) opl2Tone(0x1A0, 5, 0x10);
     else if (kind == 1) opl2Tone(0x080, 2, 0x10);
@@ -197,16 +193,15 @@ void playSfx(int kind) {
 }
 
 void playWinMelody(int game) {
-  // A different short phrase for each game.
   const uint16_t notes[8][4] = {
-    {0x16B, 0x181, 0x1A0, 0x1C0}, // Orbital  rising
-    {0x140, 0x16B, 0x181, 0x140}, // Obsession
-    {0x1A0, 0x1A0, 0x1C0, 0x200}, // Radial
-    {0x12A, 0x16B, 0x181, 0x1A0}, // Sequence
-    {0x100, 0x181, 0x100, 0x1C0}, // Defender
-    {0x16B, 0x1A0, 0x16B, 0x1C0}, // Phase
-    {0x181, 0x1A0, 0x1C0, 0x200}, // Color
-    {0x0C0, 0x100, 0x181, 0x1C0}  // Gravity
+    {0x16B, 0x181, 0x1A0, 0x1C0},
+    {0x140, 0x16B, 0x181, 0x140},
+    {0x1A0, 0x1A0, 0x1C0, 0x200},
+    {0x12A, 0x16B, 0x181, 0x1A0},
+    {0x100, 0x181, 0x100, 0x1C0},
+    {0x16B, 0x1A0, 0x16B, 0x1C0},
+    {0x181, 0x1A0, 0x1C0, 0x200},
+    {0x0C0, 0x100, 0x181, 0x1C0}
   };
   const uint8_t blocks[8] = {4, 4, 5, 4, 5, 4, 5, 3};
   uint8_t block = blocks[game];
@@ -267,8 +262,8 @@ void drawIntro() {
   if (!displayDirty) return;
   displayDirty = false;
   tft.fillScreen(GC9A01A_BLACK);
-  centerText(gameNames[currentGame], 55, 2, GC9A01A_CYAN);
-  centerText(gameHelp[currentGame], 95, 1, GC9A01A_WHITE);
+  centerText(gameNames[currentGame], 50, 2, GC9A01A_CYAN);
+  centerText(gameHelp[currentGame], 90, 1, GC9A01A_WHITE);
   char buf[32];
   snprintf(buf, sizeof(buf), "Best %d", highscore[currentGame]);
   centerText(buf, 125, 2, GC9A01A_YELLOW);
@@ -293,7 +288,6 @@ void drawHUD(const char *title) {
   centerText("EncSW = menu", 200, 1, GC9A01A_DARKGREY);
 }
 
-// ── Orbital ──
 const int ORB_RINGS[3] = {0, 2, 4};
 
 void orbitalReset() {
@@ -311,6 +305,9 @@ void orbitalReset() {
 }
 
 void orbitalUpdate(unsigned long now) {
+  int delta = readEncoder();
+  if (delta != 0) dir[activeIdx] *= -1;
+
   int baseSpeed = 55 - min(level * 4, 30);
   FastLED.clear();
   for (int i = 0; i < 3; i++) {
@@ -319,8 +316,7 @@ void orbitalUpdate(unsigned long now) {
     int spd = baseSpeed + i * 8;
     if (i == activeIdx && now - lastMove[i] > (unsigned)spd) {
       lastMove[i] = now;
-      pos[i]++;
-      if (pos[i] >= n) pos[i] = 0;
+      pos[i] = (pos[i] + dir[i] + n) % n;
     }
     setRingPixel(r, target[i], CRGB(40, 40, 40));
     setRingPixel(r, pos[i], (i == activeIdx) ? CHSV(160, 255, 220) : CHSV(160, 120, 60));
@@ -360,11 +356,10 @@ void orbitalUpdate(unsigned long now) {
   drawHUD("ORBITAL");
 }
 
-// ── Obsession ──
-// Movement is a plain increment-and-wrap. No outline, no encoder.
 void obsessionReset(bool freshColor) {
   obsRing = 0;
   obsPos = 0;
+  obsDir = 1;
   for (int i = 0; i < PLAY_RINGS; i++) obsessed[i] = -1;
   if (freshColor) obsHue = random(256);
   obsPlanet = random(numLeds[0]);
@@ -380,12 +375,12 @@ void obsessionUpdate(unsigned long now) {
   int n = numLeds[obsRing];
   if (n < 1) n = 1;
 
-  // Fixed step. Always completes the ring, independent of size.
+  int delta = readEncoder();
+  if (delta != 0) obsDir *= -1;
+
   if (now - obsMove >= 36) {
     obsMove = now;
-    obsPos++;
-    if (obsPos >= n) obsPos = 0;
-    if (obsPos < 0) obsPos = 0;
+    obsPos = (obsPos + obsDir + n) % n;
   }
 
   FastLED.clear();
@@ -395,8 +390,7 @@ void obsessionUpdate(unsigned long now) {
   }
   setRingPixel(obsRing, obsPlanet, CRGB::White);
   setRingPixel(obsRing, obsPos, CHSV(obsHue, 255, 230));
-  int trail = obsPos - 1;
-  if (trail < 0) trail = n - 1;
+  int trail = (obsPos - obsDir + n) % n;
   setRingPixel(obsRing, trail, CHSV(obsHue, 180, 70));
   leds[totalLeds - 1] = CHSV(obsHue, 160, 30 + lives * 40);
   FastLED.show();
@@ -435,16 +429,9 @@ void obsessionUpdate(unsigned long now) {
     }
     displayDirty = true;
   }
-
-  // Live ring readout so a stall is visible
-  char buf[24];
-  snprintf(buf, sizeof(buf), "R%d %d/%d", obsRing + 1, obsPos, n);
-  tft.fillRect(70, 140, 100, 14, GC9A01A_BLACK);
-  centerText(buf, 142, 1, GC9A01A_DARKGREY);
   drawHUD("OBSESSION");
 }
 
-// ── Radial Sync ──
 void radialReset() {
   for (int r = 0; r < 4; r++) {
     pos[r] = random(numLeds[r]);
@@ -456,13 +443,15 @@ void radialReset() {
 }
 
 void radialUpdate(unsigned long now) {
+  int delta = readEncoder();
+  if (delta != 0) dir[0] *= -1;
+
   int spd = 50 - min(score / 5, 30);
   FastLED.clear();
   for (int r = 0; r < 4; r++) {
     if (now - lastMove[r] > (unsigned)(spd + r * 6)) {
       lastMove[r] = now;
-      pos[r]++;
-      if (pos[r] >= numLeds[r]) pos[r] = 0;
+      pos[r] = (pos[r] + dir[r] + numLeds[r]) % numLeds[r];
     }
     setRingPixel(r, pos[r], CHSV(160, 255, 220));
     setRingPixel(r, target[r], CRGB(50, 50, 50));
@@ -491,7 +480,6 @@ void radialUpdate(unsigned long now) {
   drawHUD("RADIAL");
 }
 
-// ── Sequence Echo (button confirms the auto-cycling ring) ──
 void sequenceNew() {
   seqLen = min(3 + score / 3, 6);
   for (int i = 0; i < seqLen; i++) sequence[i] = random(6);
@@ -524,12 +512,9 @@ void sequenceUpdate(unsigned long now) {
     return;
   }
 
-  // Auto-cycle the choice. Button confirms.
-  static unsigned long cycle = 0;
-  if (now - cycle > 450) {
-    cycle = now;
-    selectedRing = (selectedRing + 1) % 6;
-  }
+  int delta = readEncoder();
+  if (delta != 0) selectedRing = (selectedRing + delta + 6) % 6;
+
   FastLED.clear();
   for (int j = 0; j < numLeds[selectedRing]; j += 3)
     leds[ringOffset(selectedRing) + j] = CRGB(30, 30, 70);
@@ -556,7 +541,6 @@ void sequenceUpdate(unsigned long now) {
   drawHUD("SEQUENCE");
 }
 
-// ── Defender (cursor orbits, button shoots) ──
 void defenderReset() {
   for (int i = 0; i < 6; i++) threats[i].active = false;
   cursorPos = 0; score = 0; lives = 3; statusMsg = ""; displayDirty = true;
@@ -576,13 +560,10 @@ void spawnThreat() {
 
 void defenderUpdate(unsigned long now) {
   static unsigned long lastSpawn = 0;
-  static unsigned long lastCursor = 0;
   if (now - lastSpawn > 1800) { spawnThreat(); lastSpawn = now; }
-  if (now - lastCursor > 50) {
-    lastCursor = now;
-    cursorPos++;
-    if (cursorPos >= numLeds[4]) cursorPos = 0;
-  }
+
+  int delta = readEncoder();
+  if (delta != 0) cursorPos = (cursorPos + delta + numLeds[4]) % numLeds[4];
 
   FastLED.clear();
   for (int i = 0; i < 6; i++) {
@@ -626,13 +607,15 @@ void defenderUpdate(unsigned long now) {
   drawHUD("DEFENDER");
 }
 
-// ── Phase Lock ──
 void phaseReset() {
   for (int r = 0; r < 5; r++) { phasev[r] = 0; speedv[r] = 0.8 + r * 0.15; }
   score = 0; statusMsg = ""; displayDirty = true;
 }
 
 void phaseUpdate(unsigned long now) {
+  int delta = readEncoder();
+  if (delta != 0) speedv[0] = constrain(speedv[0] + delta * 0.05f, 0.2f, 2.5f);
+
   FastLED.clear();
   for (int r = 0; r < 5; r++) {
     phasev[r] += speedv[r] * 0.03f;
@@ -668,7 +651,6 @@ void phaseUpdate(unsigned long now) {
   drawHUD("PHASE");
 }
 
-// ── Color Memory ──
 void colorNew() {
   colorTarget = random(6);
   for (int r = 0; r < 6; r++) colorPat[r] = random(255);
@@ -695,11 +677,9 @@ void colorUpdate(unsigned long now) {
     return;
   }
 
-  static unsigned long cycle = 0;
-  if (now - cycle > 450) {
-    cycle = now;
-    selectedRing = (selectedRing + 1) % 6;
-  }
+  int delta = readEncoder();
+  if (delta != 0) selectedRing = (selectedRing + delta + 6) % 6;
+
   FastLED.clear();
   for (int i = 0; i < numLeds[selectedRing]; i += 3)
     leds[ringOffset(selectedRing) + i] = CRGB(50, 20, 20);
@@ -721,7 +701,6 @@ void colorUpdate(unsigned long now) {
   drawHUD("COLOR");
 }
 
-// ── Gravity Well ──
 void gravityReset() {
   gravRing = 0;
   gravPos = 0;
@@ -733,6 +712,9 @@ void gravityReset() {
 }
 
 void gravityUpdate(unsigned long now) {
+  int delta = readEncoder();
+  if (delta != 0) windowMs = constrain(windowMs + delta * 10, 120, 500);
+
   static unsigned long lastStep = 0;
   if (now - lastStep > 40) {
     lastStep = now;
@@ -801,25 +783,21 @@ void returnToMenu() {
 void setup() {
   Serial.begin(115200);
   randomSeed(esp_random());
-
   tft.begin();
   tft.setRotation(0);
   tft.fillScreen(GC9A01A_BLACK);
   centerText("ORBITAL", 90, 2, GC9A01A_CYAN);
   centerText("ARCADE", 115, 2, GC9A01A_CYAN);
-
   FastLED.addLeds<WS2812B, LED_PIN, GRB>(leds, totalLeds);
   FastLED.setBrightness(40);
   FastLED.clear();
   FastLED.show();
-
   pinMode(BUTTON_PIN, INPUT_PULLUP);
   pinMode(ENCODER_SW, INPUT);
   pinMode(ENCODER_CLK, INPUT_PULLUP);
   pinMode(ENCODER_DT, INPUT);
   pinMode(BUZZER_PIN, OUTPUT);
   lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
-
   loadHighscores();
   opl2Init();
   delay(400);
@@ -828,12 +806,10 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
-
   if (currentGame != MENU && encoderButtonPressed(now)) {
     returnToMenu();
     return;
   }
-
   if (currentGame == MENU) {
     int delta = readEncoder();
     if (delta != 0) {
