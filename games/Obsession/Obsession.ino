@@ -62,14 +62,42 @@ String statusMsg = "";
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
 int lastEncState = 0;
+int encAccum = 0;
+unsigned long lastEncTick = 0;
 const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
+// Non-blocking SFX: key on now, key off from loop
+unsigned long sfxOffAt = 0;
+bool sfxOn = false;
+
+void sfxKeyOff() {
+  if (!opl2Present) return;
+  opl2Write(0xB0, 0x00);
+  sfxOn = false;
+}
+
 void playSfx(int kind) {
+  if (sfxOn) sfxKeyOff();
   if (opl2Present) {
-    if (kind == 0) opl2SfxHit();
-    else if (kind == 1) opl2SfxMiss();
-    else if (kind == 2) opl2SfxLevel();
-    else opl2SfxMenu();
+    uint16_t fnum = 0x140;
+    uint8_t block = 4;
+    uint8_t vol = 0x18;
+    int ms = 40;
+    if (kind == 0) { fnum = 0x1A0; block = 5; vol = 0x10; ms = 50; }      // hit
+    else if (kind == 1) { fnum = 0x080; block = 2; vol = 0x10; ms = 70; } // miss
+    else if (kind == 2) { fnum = 0x200; block = 5; vol = 0x08; ms = 80; } // level
+    opl2Write(0x20, 0x21);
+    opl2Write(0x23, 0x21);
+    opl2Write(0x40, vol);
+    opl2Write(0x43, vol / 2);
+    opl2Write(0x60, 0xF0);
+    opl2Write(0x63, 0xF0);
+    opl2Write(0x80, 0x77);
+    opl2Write(0x83, 0x77);
+    opl2Write(0xA0, fnum & 0xFF);
+    opl2Write(0xB0, ((block & 7) << 2) | 0x20 | ((fnum >> 8) & 3));
+    sfxOn = true;
+    sfxOffAt = millis() + ms;
     return;
   }
 #if USE_BUZZER
@@ -88,7 +116,8 @@ int ringOffset(int ring) {
 
 void setRingPixel(int ring, int index, CRGB color) {
   if (ring < 0 || ring >= NUM_RINGS) return;
-  index = (index + numLeds[ring]) % numLeds[ring];
+  if (numLeds[ring] <= 0) return;
+  index = (index % numLeds[ring] + numLeds[ring]) % numLeds[ring];
   leds[ringOffset(ring) + index] = color;
 }
 
@@ -114,8 +143,24 @@ int readEncoder() {
   return delta;
 }
 
+// Only reverse on a clear turn. GPIO 34 floats, so single glitches are ignored.
+void handleEncoder(unsigned long now) {
+  int delta = readEncoder();
+  if (delta != 0) {
+    if (now - lastEncTick > 200) encAccum = 0;
+    encAccum += delta;
+    lastEncTick = now;
+  }
+  if (abs(encAccum) >= 3) {
+    cometDir *= -1;
+    encAccum = 0;
+  }
+}
+
 void newPlanet() {
-  planetPos = random(numLeds[currentRing]);
+  int n = numLeds[currentRing];
+  planetPos = random(n);
+  if (planetPos == cometPos) planetPos = (planetPos + n / 3) % n;
 }
 
 void newGameColor() {
@@ -130,6 +175,7 @@ void resetRound(bool freshColor) {
   if (freshColor) newGameColor();
   newPlanet();
   lastMove = millis();
+  encAccum = 0;
 }
 
 void fullReset() {
@@ -139,6 +185,21 @@ void fullReset() {
   statusMsg = "";
   resetRound(true);
   displayDirty = true;
+}
+
+void advanceRing() {
+  currentRing++;
+  if (currentRing >= PLAY_RINGS) {
+    level++;
+    statusMsg = "CENTER";
+    playSfx(2);
+    resetRound(true);
+    return;
+  }
+  int n = numLeds[currentRing];
+  cometPos = random(n);
+  newPlanet();
+  lastMove = millis();
 }
 
 void drawUI() {
@@ -168,7 +229,7 @@ void drawUI() {
 
 void setup() {
   Serial.begin(115200);
-  randomSeed(analogRead(0) ^ millis());
+  randomSeed(esp_random());
 
   tft.begin();
   tft.setRotation(0);
@@ -195,15 +256,27 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
-  int speed = 50 - min(level * 3, 25) - currentRing;
-  if (speed < 18) speed = 18;
 
-  if (now - lastMove > (unsigned)speed) {
-    lastMove = now;
-    cometPos = (cometPos + cometDir + numLeds[currentRing]) % numLeds[currentRing];
+  if (sfxOn && now >= sfxOffAt) sfxKeyOff();
+
+  int n = numLeds[currentRing];
+  int speed = 48 - min(level * 2, 16);
+  if (speed < 22) speed = 22;
+
+  // Catch up if a previous frame was slow, but never skip a whole ring
+  int steps = 0;
+  while (now - lastMove >= (unsigned)speed && steps < 2) {
+    lastMove += speed;
+    cometPos = (cometPos + cometDir + n) % n;
+    steps++;
   }
+  if (now - lastMove > 1000) lastMove = now;
 
   FastLED.clear();
+
+  // Dim outline of the current ring so the full circle is always visible
+  for (int i = 0; i < n; i += 2)
+    setRingPixel(currentRing, i, CRGB(8, 8, 12));
 
   // Obsessed planets stay on earlier rings in your color
   for (int r = 0; r < currentRing && r < PLAY_RINGS; r++) {
@@ -211,28 +284,20 @@ void loop() {
       setRingPixel(r, obsessed[r], CHSV(cometHue, 220, 140));
   }
 
-  // Current planet (not yet obsessed)
-  setRingPixel(currentRing, planetPos, CRGB(50, 50, 50));
+  // Current planet
+  setRingPixel(currentRing, planetPos, CRGB(220, 220, 220));
 
   // Comet with a short trail
   setRingPixel(currentRing, cometPos, CHSV(cometHue, 255, 230));
-  setRingPixel(currentRing, (cometPos - cometDir + numLeds[currentRing]) % numLeds[currentRing],
-               CHSV(cometHue, 200, 80));
+  setRingPixel(currentRing, (cometPos - cometDir + n) % n, CHSV(cometHue, 200, 90));
 
-  // Lives on the unused center LED
   leds[totalLeds - 1] = CHSV(cometHue, 180, 40 + lives * 40);
-
   FastLED.show();
 
-  int delta = readEncoder();
-  if (delta != 0) {
-    cometDir *= -1;
-    playSfx(3);
-  }
+  handleEncoder(now);
 
   if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > 250) {
     lastBtn = now;
-    int n = numLeds[currentRing];
     int d = abs(cometPos - planetPos);
     if (d > n / 2) d = n - d;
 
@@ -241,16 +306,7 @@ void loop() {
       obsessed[currentRing] = planetPos;
       playSfx(0);
       statusMsg = "OBSESSED";
-      currentRing++;
-      if (currentRing >= PLAY_RINGS) {
-        level++;
-        statusMsg = "CENTER";
-        playSfx(2);
-        resetRound(true);
-      } else {
-        cometPos = random(numLeds[currentRing]);
-        newPlanet();
-      }
+      advanceRing();
     } else {
       lives--;
       playSfx(1);
@@ -271,5 +327,5 @@ void loop() {
   }
 
   drawUI();
-  delay(8);
+  delay(6);
 }
