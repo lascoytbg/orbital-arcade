@@ -1,22 +1,23 @@
 /**
  * Orbital Arcade — combined sketch
- * All games except Jukebox, selectable with the rotary encoder.
+ * Menu: encoder scrolls, button opens a game.
+ * Each game shows a short instruction and the high score, then waits
+ * for the button. Encoder switch returns to the menu.
+ * The encoder itself is not used during play.
  *
- * Menu: encoder scrolls, button launches, encoder button returns to menu.
- * Sound effects go through the OPL2 when present, otherwise the buzzer.
- *
- * Pins (see pins.h):
+ * Pins:
  *   TFT CS=5 DC=2 RST=4  MOSI=23 SCK=18
  *   WS2812=27  Button=32  Encoder=33/34/35  Buzzer=25
  *   OPL2 A0=14 LATCH=15 RESET=21 DATA=22 SHIFT=26
  *
  * NOTE: GPIO 34/35 are input-only. Add 10k pull-ups to 3.3V
- *       on encoder DT and SW for reliable reading.
+ *       on encoder DT and SW.
  */
 
 #include <FastLED.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
+#include <Preferences.h>
 #include "opl2_optional.h"
 
 #define TFT_CS   5
@@ -36,20 +37,28 @@ const int NUM_RINGS = 9;
 
 CRGB leds[totalLeds];
 Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
+Preferences prefs;
 
 enum Game { MENU = -1, ORBITAL = 0, OBSESSION, RADIAL, SEQUENCE, DEFENDER, PHASE, COLOR, GRAVITY, NUM_GAMES };
+enum Phase { INTRO, PLAY };
+
 const char *gameNames[] = {
-  "Orbital",
-  "Obsession",
-  "Radial Sync",
-  "Sequence Echo",
-  "Orbit Defender",
-  "Phase Lock",
-  "Color Memory",
-  "Gravity Well"
+  "Orbital", "Obsession", "Radial Sync", "Sequence",
+  "Defender", "Phase Lock", "Color", "Gravity"
+};
+const char *gameHelp[] = {
+  "Hit the mark",
+  "Hit the planet",
+  "Align the rings",
+  "Repeat the rings",
+  "Shoot the threats",
+  "Press when aligned",
+  "Find the red ring",
+  "Pulse to pull in"
 };
 
 Game currentGame = MENU;
+Phase phase = INTRO;
 int menuSel = 0;
 bool displayDirty = true;
 String statusMsg = "";
@@ -57,14 +66,13 @@ String statusMsg = "";
 int score = 0;
 int level = 1;
 int lives = 3;
+int highscore[NUM_GAMES];
 
-// Shared encoder
 int lastEncState = 0;
 const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
 
-// Game-specific state
 int pos[6];
 int dir[6];
 int target[6];
@@ -75,8 +83,8 @@ int sequence[6];
 int seqLen = 3;
 int playerStep = 0;
 bool seqShowing = false;
-float phase[5] = {0};
-float speed[5] = {0.8, 1.1, 0.6, 1.4, 0.9};
+float phasev[5] = {0};
+float speedv[5] = {0.8, 1.1, 0.6, 1.4, 0.9};
 uint8_t colorPat[6];
 int colorTarget = 0;
 bool colorShowing = true;
@@ -86,46 +94,28 @@ int gravPos = 0;
 unsigned long lastPulse = 0;
 int windowMs = 280;
 
-// Obsession
 const int PLAY_RINGS = 8;
 int obsPos = 0;
-int obsDir = 1;
 int obsPlanet = 0;
 int obsRing = 0;
 int obsessed[8];
 uint8_t obsHue = 160;
 unsigned long obsMove = 0;
-int obsEncAccum = 0;
-unsigned long obsEncTick = 0;
 
 struct Threat { int ring; int pos; unsigned long lastMove; bool active; };
 Threat threats[6];
 int cursorPos = 0;
 
-enum Sfx { SFX_MENU, SFX_SELECT, SFX_HIT, SFX_MISS, SFX_LEVEL, SFX_SHOT };
-
-void playSfx(Sfx s) {
-  if (opl2Present) {
-    switch (s) {
-      case SFX_MENU:   opl2SfxMenu(); break;
-      case SFX_SELECT: opl2SfxSelect(); break;
-      case SFX_HIT:    opl2SfxHit(); break;
-      case SFX_MISS:   opl2SfxMiss(); break;
-      case SFX_LEVEL:  opl2SfxLevel(); break;
-      case SFX_SHOT:   opl2SfxShot(); break;
-    }
-    return;
-  }
-#if USE_BUZZER
-  switch (s) {
-    case SFX_MENU:   tone(BUZZER_PIN, 600, 15); break;
-    case SFX_SELECT: tone(BUZZER_PIN, 800, 20); break;
-    case SFX_HIT:    tone(BUZZER_PIN, 1200, 40); break;
-    case SFX_MISS:   tone(BUZZER_PIN, 200, 80); break;
-    case SFX_LEVEL:  tone(BUZZER_PIN, 1600, 60); break;
-    case SFX_SHOT:   tone(BUZZER_PIN, 1400, 25); break;
-  }
-#endif
+void centerText(const char *str, int y, uint8_t size, uint16_t color) {
+  tft.setTextSize(size);
+  tft.setTextColor(color);
+  int16_t x1, y1;
+  uint16_t w, h;
+  tft.getTextBounds(str, 0, 0, &x1, &y1, &w, &h);
+  int x = (240 - w) / 2;
+  if (x < 16) x = 16;
+  tft.setCursor(x, y);
+  tft.print(str);
 }
 
 int ringOffset(int ring) {
@@ -136,20 +126,11 @@ int ringOffset(int ring) {
 
 void setRingPixel(int ring, int index, CRGB color) {
   if (ring < 0 || ring >= NUM_RINGS) return;
-  index = (index + numLeds[ring]) % numLeds[ring];
+  int n = numLeds[ring];
+  if (n <= 0) return;
+  index %= n;
+  if (index < 0) index += n;
   leds[ringOffset(ring) + index] = color;
-}
-
-void centerText(const char *str, int y, uint8_t size, uint16_t color) {
-  tft.setTextSize(size);
-  tft.setTextColor(color);
-  int16_t x1, y1;
-  uint16_t w, h;
-  tft.getTextBounds(str, 0, 0, &x1, &y1, &w, &h);
-  int x = (240 - w) / 2;
-  if (x < 20) x = 20;
-  tft.setCursor(x, y);
-  tft.print(str);
 }
 
 int readEncoder() {
@@ -162,8 +143,8 @@ int readEncoder() {
   return delta;
 }
 
-bool buttonPressed(unsigned long now, int debounce = 250) {
-  if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > debounce) {
+bool buttonPressed(unsigned long now, int debounce = 280) {
+  if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > (unsigned)debounce) {
     lastBtn = now;
     return true;
   }
@@ -178,13 +159,98 @@ bool encoderButtonPressed(unsigned long now) {
   return false;
 }
 
+void opl2Tone(uint16_t fnum, uint8_t block, uint8_t vol) {
+  if (!opl2Present) return;
+  opl2Write(0x20, 0x21);
+  opl2Write(0x23, 0x21);
+  opl2Write(0x40, vol);
+  opl2Write(0x43, vol / 2);
+  opl2Write(0x60, 0xA4);
+  opl2Write(0x63, 0xA4);
+  opl2Write(0x80, 0x44);
+  opl2Write(0x83, 0x44);
+  opl2Write(0xA0, fnum & 0xFF);
+  opl2Write(0xB0, ((block & 7) << 2) | 0x20 | ((fnum >> 8) & 3));
+}
+
+void opl2ToneOff() {
+  if (opl2Present) opl2Write(0xB0, 0x00);
+}
+
+void playSfx(int kind) {
+  // 0 hit, 1 miss, 2 shot, 3 menu
+  if (opl2Present) {
+    if (kind == 0) opl2Tone(0x1A0, 5, 0x10);
+    else if (kind == 1) opl2Tone(0x080, 2, 0x10);
+    else if (kind == 2) opl2Tone(0x100, 6, 0x18);
+    else opl2Tone(0x120, 4, 0x28);
+    delay(kind == 1 ? 60 : 30);
+    opl2ToneOff();
+    return;
+  }
+#if USE_BUZZER
+  if (kind == 0) tone(BUZZER_PIN, 1200, 40);
+  else if (kind == 1) tone(BUZZER_PIN, 200, 80);
+  else if (kind == 2) tone(BUZZER_PIN, 1400, 25);
+  else tone(BUZZER_PIN, 600, 15);
+#endif
+}
+
+void playWinMelody(int game) {
+  // A different short phrase for each game.
+  const uint16_t notes[8][4] = {
+    {0x16B, 0x181, 0x1A0, 0x1C0}, // Orbital  rising
+    {0x140, 0x16B, 0x181, 0x140}, // Obsession
+    {0x1A0, 0x1A0, 0x1C0, 0x200}, // Radial
+    {0x12A, 0x16B, 0x181, 0x1A0}, // Sequence
+    {0x100, 0x181, 0x100, 0x1C0}, // Defender
+    {0x16B, 0x1A0, 0x16B, 0x1C0}, // Phase
+    {0x181, 0x1A0, 0x1C0, 0x200}, // Color
+    {0x0C0, 0x100, 0x181, 0x1C0}  // Gravity
+  };
+  const uint8_t blocks[8] = {4, 4, 5, 4, 5, 4, 5, 3};
+  uint8_t block = blocks[game];
+  for (int i = 0; i < 4; i++) {
+    if (opl2Present) {
+      opl2Tone(notes[game][i], block + (i == 3 ? 1 : 0), 0x08);
+      delay(110);
+      opl2ToneOff();
+      delay(20);
+    } else {
+#if USE_BUZZER
+      tone(BUZZER_PIN, 600 + game * 80 + i * 120, 90);
+      delay(120);
+#endif
+    }
+  }
+}
+
+void loadHighscores() {
+  prefs.begin("arcade", false);
+  for (int i = 0; i < NUM_GAMES; i++) {
+    char key[8];
+    snprintf(key, sizeof(key), "hs%d", i);
+    highscore[i] = prefs.getInt(key, 0);
+  }
+}
+
+void noteHighscore() {
+  if (currentGame < 0 || currentGame >= NUM_GAMES) return;
+  if (score > highscore[currentGame]) {
+    highscore[currentGame] = score;
+    char key[8];
+    snprintf(key, sizeof(key), "hs%d", (int)currentGame);
+    prefs.putInt(key, score);
+    statusMsg = "NEW BEST";
+  }
+}
+
 void drawMenu() {
   if (!displayDirty) return;
   displayDirty = false;
   tft.fillScreen(GC9A01A_BLACK);
   centerText("ORBITAL", 18, 2, GC9A01A_CYAN);
   centerText("ARCADE", 38, 2, GC9A01A_CYAN);
-
   for (int i = 0; i < NUM_GAMES; i++) {
     int y = 62 + i * 15;
     if (i == menuSel) {
@@ -194,33 +260,47 @@ void drawMenu() {
       centerText(gameNames[i], y, 1, GC9A01A_DARKGREY);
     }
   }
-  centerText("Enc=scroll  Btn=start", 205, 1, GC9A01A_DARKGREY);
+  centerText("Enc=scroll  Btn=open", 205, 1, GC9A01A_DARKGREY);
 }
 
-void drawGameHUD(const char *title) {
+void drawIntro() {
   if (!displayDirty) return;
   displayDirty = false;
   tft.fillScreen(GC9A01A_BLACK);
-  centerText(title, 30, 2, GC9A01A_CYAN);
+  centerText(gameNames[currentGame], 55, 2, GC9A01A_CYAN);
+  centerText(gameHelp[currentGame], 95, 1, GC9A01A_WHITE);
+  char buf[32];
+  snprintf(buf, sizeof(buf), "Best %d", highscore[currentGame]);
+  centerText(buf, 125, 2, GC9A01A_YELLOW);
+  centerText("Press to start", 170, 1, GC9A01A_GREEN);
+}
+
+void drawHUD(const char *title) {
+  if (!displayDirty) return;
+  displayDirty = false;
+  tft.fillScreen(GC9A01A_BLACK);
+  centerText(title, 28, 2, GC9A01A_CYAN);
   char buf[32];
   snprintf(buf, sizeof(buf), "Score %d", score);
-  centerText(buf, 70, 1, GC9A01A_WHITE);
+  centerText(buf, 62, 1, GC9A01A_WHITE);
+  snprintf(buf, sizeof(buf), "Best %d", highscore[currentGame]);
+  centerText(buf, 80, 1, GC9A01A_DARKGREY);
   if (statusMsg.length() > 0) {
     String s = statusMsg;
     if (s.length() > 18) s = s.substring(0, 16) + "..";
-    centerText(s.c_str(), 100, 1, GC9A01A_ORANGE);
+    centerText(s.c_str(), 108, 1, GC9A01A_ORANGE);
   }
   centerText("EncSW = menu", 200, 1, GC9A01A_DARKGREY);
 }
 
-// ── Orbital (60/40/24) ──
+// ── Orbital ──
 const int ORB_RINGS[3] = {0, 2, 4};
 
 void orbitalReset() {
   for (int i = 0; i < 3; i++) {
     int r = ORB_RINGS[i];
     pos[i] = random(numLeds[r]);
-    dir[i] = random(2) ? 1 : -1;
+    dir[i] = 1;
     target[i] = numLeds[r] / 2;
     lastMove[i] = millis();
   }
@@ -237,18 +317,16 @@ void orbitalUpdate(unsigned long now) {
     int r = ORB_RINGS[i];
     int n = numLeds[r];
     int spd = baseSpeed + i * 8;
-    if (i == activeIdx && now - lastMove[i] > spd) {
+    if (i == activeIdx && now - lastMove[i] > (unsigned)spd) {
       lastMove[i] = now;
-      pos[i] = (pos[i] + dir[i] + n) % n;
+      pos[i]++;
+      if (pos[i] >= n) pos[i] = 0;
     }
-    setRingPixel(r, target[i], CRGB(30, 30, 30));
+    setRingPixel(r, target[i], CRGB(40, 40, 40));
     setRingPixel(r, pos[i], (i == activeIdx) ? CHSV(160, 255, 220) : CHSV(160, 120, 60));
   }
-  for (int i = 0; i < lives; i++) leds[totalLeds - 1] = CRGB(0, 40 + i * 40, 0);
+  leds[totalLeds - 1] = CRGB(0, 40 + lives * 40, 0);
   FastLED.show();
-
-  int delta = readEncoder();
-  if (delta != 0) { dir[activeIdx] *= -1; playSfx(SFX_MENU); }
 
   if (buttonPressed(now)) {
     int r = ORB_RINGS[activeIdx];
@@ -257,74 +335,71 @@ void orbitalUpdate(unsigned long now) {
     if (d > n / 2) d = n - d;
     if (d <= 1) {
       score += 10 + level;
-      playSfx(SFX_HIT);
+      playSfx(0);
       statusMsg = "HIT";
       activeIdx++;
-      if (activeIdx >= 3) { level++; activeIdx = 0; statusMsg = "LEVEL UP"; playSfx(SFX_LEVEL); }
+      if (activeIdx >= 3) {
+        level++;
+        activeIdx = 0;
+        statusMsg = "LEVEL";
+        noteHighscore();
+        playWinMelody(ORBITAL);
+      }
     } else {
       lives--;
-      playSfx(SFX_MISS);
+      playSfx(1);
       statusMsg = "MISS";
-      if (lives <= 0) { statusMsg = "GAME OVER"; score = 0; level = 1; lives = 3; activeIdx = 0; }
+      if (lives <= 0) {
+        statusMsg = "GAME OVER";
+        noteHighscore();
+        score = 0; level = 1; lives = 3; activeIdx = 0;
+      }
     }
     displayDirty = true;
   }
-  drawGameHUD("ORBITAL");
+  drawHUD("ORBITAL");
 }
 
 // ── Obsession ──
+// Movement is a plain increment-and-wrap. No outline, no encoder.
 void obsessionReset(bool freshColor) {
   obsRing = 0;
-  obsPos = random(numLeds[0]);
-  obsDir = random(2) ? 1 : -1;
+  obsPos = 0;
   for (int i = 0; i < PLAY_RINGS; i++) obsessed[i] = -1;
   if (freshColor) obsHue = random(256);
   obsPlanet = random(numLeds[0]);
-  if (obsPlanet == obsPos) obsPlanet = (obsPlanet + 20) % numLeds[0];
+  if (obsPlanet < 4) obsPlanet = 8;
   obsMove = millis();
-  obsEncAccum = 0;
   score = 0; level = 1; lives = 3;
   statusMsg = "";
   displayDirty = true;
 }
 
 void obsessionUpdate(unsigned long now) {
+  if (obsRing < 0 || obsRing >= PLAY_RINGS) obsRing = 0;
   int n = numLeds[obsRing];
-  int speed = 48 - min(level * 2, 16);
-  if (speed < 22) speed = 22;
+  if (n < 1) n = 1;
 
-  int steps = 0;
-  while (now - obsMove >= (unsigned)speed && steps < 2) {
-    obsMove += speed;
-    obsPos = (obsPos + obsDir + n) % n;
-    steps++;
+  // Fixed step. Always completes the ring, independent of size.
+  if (now - obsMove >= 36) {
+    obsMove = now;
+    obsPos++;
+    if (obsPos >= n) obsPos = 0;
+    if (obsPos < 0) obsPos = 0;
   }
-  if (now - obsMove > 1000) obsMove = now;
 
   FastLED.clear();
-  for (int i = 0; i < n; i += 2)
-    setRingPixel(obsRing, i, CRGB(8, 8, 12));
-  for (int r = 0; r < obsRing && r < PLAY_RINGS; r++) {
-    if (obsessed[r] >= 0)
-      setRingPixel(r, obsessed[r], CHSV(obsHue, 220, 140));
+  for (int r = 0; r < obsRing; r++) {
+    if (obsessed[r] >= 0 && obsessed[r] < numLeds[r])
+      setRingPixel(r, obsessed[r], CHSV(obsHue, 200, 120));
   }
-  setRingPixel(obsRing, obsPlanet, CRGB(220, 220, 220));
+  setRingPixel(obsRing, obsPlanet, CRGB::White);
   setRingPixel(obsRing, obsPos, CHSV(obsHue, 255, 230));
-  setRingPixel(obsRing, (obsPos - obsDir + n) % n, CHSV(obsHue, 200, 90));
-  leds[totalLeds - 1] = CHSV(obsHue, 180, 40 + lives * 40);
+  int trail = obsPos - 1;
+  if (trail < 0) trail = n - 1;
+  setRingPixel(obsRing, trail, CHSV(obsHue, 180, 70));
+  leds[totalLeds - 1] = CHSV(obsHue, 160, 30 + lives * 40);
   FastLED.show();
-
-  // Ignore single glitches on the floating DT pin; reverse only on a clear turn
-  int delta = readEncoder();
-  if (delta != 0) {
-    if (now - obsEncTick > 200) obsEncAccum = 0;
-    obsEncAccum += delta;
-    obsEncTick = now;
-  }
-  if (abs(obsEncAccum) >= 3) {
-    obsDir *= -1;
-    obsEncAccum = 0;
-  }
 
   if (buttonPressed(now)) {
     int d = abs(obsPos - obsPlanet);
@@ -332,43 +407,48 @@ void obsessionUpdate(unsigned long now) {
     if (d <= 1) {
       score += 10 + level;
       obsessed[obsRing] = obsPlanet;
-      playSfx(SFX_HIT);
+      playSfx(0);
       statusMsg = "OBSESSED";
       obsRing++;
       if (obsRing >= PLAY_RINGS) {
         level++;
         statusMsg = "CENTER";
-        playSfx(SFX_LEVEL);
+        noteHighscore();
+        playWinMelody(OBSESSION);
         obsHue = random(256);
         obsRing = 0;
-        obsPos = random(numLeds[0]);
-        obsPlanet = random(numLeds[0]);
         for (int i = 0; i < PLAY_RINGS; i++) obsessed[i] = -1;
-      } else {
-        obsPos = random(numLeds[obsRing]);
-        obsPlanet = random(numLeds[obsRing]);
-        if (obsPlanet == obsPos) obsPlanet = (obsPlanet + numLeds[obsRing] / 3) % numLeds[obsRing];
       }
-      obsMove = now;
+      obsPos = 0;
+      obsPlanet = random(numLeds[obsRing]);
+      if (obsPlanet < 3) obsPlanet = numLeds[obsRing] / 2;
+      obsMove = millis();
     } else {
       lives--;
-      playSfx(SFX_MISS);
+      playSfx(1);
       statusMsg = "MISS";
       if (lives <= 0) {
         statusMsg = "GAME OVER";
+        noteHighscore();
         obsessionReset(true);
       }
     }
     displayDirty = true;
   }
-  drawGameHUD("OBSESSION");
+
+  // Live ring readout so a stall is visible
+  char buf[24];
+  snprintf(buf, sizeof(buf), "R%d %d/%d", obsRing + 1, obsPos, n);
+  tft.fillRect(70, 140, 100, 14, GC9A01A_BLACK);
+  centerText(buf, 142, 1, GC9A01A_DARKGREY);
+  drawHUD("OBSESSION");
 }
 
 // ── Radial Sync ──
 void radialReset() {
   for (int r = 0; r < 4; r++) {
     pos[r] = random(numLeds[r]);
-    dir[r] = random(2) ? 1 : -1;
+    dir[r] = 1;
     target[r] = numLeds[r] / 2;
     lastMove[r] = millis();
   }
@@ -379,17 +459,15 @@ void radialUpdate(unsigned long now) {
   int spd = 50 - min(score / 5, 30);
   FastLED.clear();
   for (int r = 0; r < 4; r++) {
-    if (now - lastMove[r] > spd + r * 6) {
+    if (now - lastMove[r] > (unsigned)(spd + r * 6)) {
       lastMove[r] = now;
-      pos[r] = (pos[r] + dir[r] + numLeds[r]) % numLeds[r];
+      pos[r]++;
+      if (pos[r] >= numLeds[r]) pos[r] = 0;
     }
     setRingPixel(r, pos[r], CHSV(160, 255, 220));
-    setRingPixel(r, target[r], CRGB(40, 40, 40));
+    setRingPixel(r, target[r], CRGB(50, 50, 50));
   }
   FastLED.show();
-
-  int delta = readEncoder();
-  if (delta != 0) { dir[0] *= -1; playSfx(SFX_MENU); }
 
   if (buttonPressed(now)) {
     int aligned = 0;
@@ -398,14 +476,22 @@ void radialUpdate(unsigned long now) {
       if (d > numLeds[r] / 2) d = numLeds[r] - d;
       if (d <= 1) aligned++;
     }
-    if (aligned >= 3) { score++; statusMsg = "SYNC"; playSfx(SFX_HIT); }
-    else { score = max(0, score - 1); statusMsg = "MISS"; playSfx(SFX_MISS); }
+    if (aligned >= 3) {
+      score++;
+      statusMsg = "SYNC";
+      playSfx(0);
+      if (score % 5 == 0) { noteHighscore(); playWinMelody(RADIAL); }
+    } else {
+      statusMsg = "MISS";
+      playSfx(1);
+    }
+    noteHighscore();
     displayDirty = true;
   }
-  drawGameHUD("RADIAL SYNC");
+  drawHUD("RADIAL");
 }
 
-// ── Sequence Echo ──
+// ── Sequence Echo (button confirms the auto-cycling ring) ──
 void sequenceNew() {
   seqLen = min(3 + score / 3, 6);
   for (int i = 0; i < seqLen; i++) sequence[i] = random(6);
@@ -434,36 +520,43 @@ void sequenceUpdate(unsigned long now) {
       for (int j = 0; j < numLeds[r]; j++) leds[ringOffset(r) + j] = CHSV(r * 40, 255, 180);
     }
     FastLED.show();
-    drawGameHUD("SEQUENCE");
+    drawHUD("SEQUENCE");
     return;
   }
 
-  int delta = readEncoder();
-  if (delta != 0) {
-    selectedRing = (selectedRing + delta + 6) % 6;
-    playSfx(SFX_SELECT);
+  // Auto-cycle the choice. Button confirms.
+  static unsigned long cycle = 0;
+  if (now - cycle > 450) {
+    cycle = now;
+    selectedRing = (selectedRing + 1) % 6;
   }
-
   FastLED.clear();
-  for (int j = 0; j < numLeds[selectedRing]; j += 4)
-    leds[ringOffset(selectedRing) + j] = CRGB(20, 20, 40);
+  for (int j = 0; j < numLeds[selectedRing]; j += 3)
+    leds[ringOffset(selectedRing) + j] = CRGB(30, 30, 70);
   FastLED.show();
 
   if (buttonPressed(now)) {
     if (selectedRing == sequence[playerStep]) {
       playerStep++;
-      if (playerStep >= seqLen) { score++; statusMsg = "OK"; playSfx(SFX_HIT); sequenceNew(); }
+      if (playerStep >= seqLen) {
+        score++;
+        statusMsg = "OK";
+        playSfx(0);
+        noteHighscore();
+        if (score % 3 == 0) playWinMelody(SEQUENCE);
+        sequenceNew();
+      }
     } else {
-      statusMsg = "WRONG"; playSfx(SFX_MISS);
-      score = max(0, score - 1);
+      statusMsg = "WRONG";
+      playSfx(1);
       sequenceNew();
     }
     displayDirty = true;
   }
-  drawGameHUD("SEQUENCE");
+  drawHUD("SEQUENCE");
 }
 
-// ── Orbit Defender ──
+// ── Defender (cursor orbits, button shoots) ──
 void defenderReset() {
   for (int i = 0; i < 6; i++) threats[i].active = false;
   cursorPos = 0; score = 0; lives = 3; statusMsg = ""; displayDirty = true;
@@ -483,11 +576,12 @@ void spawnThreat() {
 
 void defenderUpdate(unsigned long now) {
   static unsigned long lastSpawn = 0;
+  static unsigned long lastCursor = 0;
   if (now - lastSpawn > 1800) { spawnThreat(); lastSpawn = now; }
-
-  int delta = readEncoder();
-  if (delta != 0) {
-    cursorPos = (cursorPos + delta + numLeds[4]) % numLeds[4];
+  if (now - lastCursor > 50) {
+    lastCursor = now;
+    cursorPos++;
+    if (cursorPos >= numLeds[4]) cursorPos = 0;
   }
 
   FastLED.clear();
@@ -501,49 +595,49 @@ void defenderUpdate(unsigned long now) {
         lives--;
         statusMsg = "HIT";
         displayDirty = true;
-        if (lives <= 0) { statusMsg = "GAME OVER"; score = 0; lives = 3; }
+        if (lives <= 0) {
+          statusMsg = "GAME OVER";
+          noteHighscore();
+          score = 0; lives = 3;
+        }
       }
     }
     if (threats[i].active)
       setRingPixel(threats[i].ring, threats[i].pos, CRGB::Red);
   }
   setRingPixel(4, cursorPos, CRGB::Cyan);
-  for (int i = 0; i < lives; i++) leds[totalLeds - 1] = CRGB(0, 40 + i * 30, 0);
+  leds[totalLeds - 1] = CRGB(0, 40 + lives * 30, 0);
   FastLED.show();
 
-  if (buttonPressed(now, 100)) {
+  if (buttonPressed(now, 120)) {
     for (int i = 0; i < 6; i++) {
       if (threats[i].active && threats[i].ring == 4 && abs(threats[i].pos - cursorPos) <= 1) {
         threats[i].active = false;
         score++;
         statusMsg = "SHOT";
-        playSfx(SFX_SHOT);
+        playSfx(2);
+        noteHighscore();
+        if (score % 8 == 0) playWinMelody(DEFENDER);
         displayDirty = true;
         break;
       }
     }
   }
-  drawGameHUD("DEFENDER");
+  drawHUD("DEFENDER");
 }
 
 // ── Phase Lock ──
 void phaseReset() {
-  for (int r = 0; r < 5; r++) { phase[r] = 0; speed[r] = 0.8 + r * 0.15; }
+  for (int r = 0; r < 5; r++) { phasev[r] = 0; speedv[r] = 0.8 + r * 0.15; }
   score = 0; statusMsg = ""; displayDirty = true;
 }
 
 void phaseUpdate(unsigned long now) {
-  int delta = readEncoder();
-  if (delta != 0) {
-    speed[0] = constrain(speed[0] + delta * 0.05f, 0.2f, 2.5f);
-    playSfx(SFX_SELECT);
-  }
-
   FastLED.clear();
   for (int r = 0; r < 5; r++) {
-    phase[r] += speed[r] * 0.03f;
-    if (phase[r] > 1.0f) phase[r] -= 1.0f;
-    int idx = (int)(phase[r] * numLeds[r]) % numLeds[r];
+    phasev[r] += speedv[r] * 0.03f;
+    if (phasev[r] > 1.0f) phasev[r] -= 1.0f;
+    int idx = (int)(phasev[r] * numLeds[r]) % numLeds[r];
     setRingPixel(r, idx, CHSV(r * 50, 255, 200));
     setRingPixel(r, 0, CRGB(30, 30, 30));
   }
@@ -551,19 +645,27 @@ void phaseUpdate(unsigned long now) {
 
   if (buttonPressed(now)) {
     float avg = 0;
-    for (int r = 0; r < 5; r++) avg += phase[r];
+    for (int r = 0; r < 5; r++) avg += phasev[r];
     avg /= 5;
     bool locked = true;
     for (int r = 0; r < 5; r++) {
-      float d = fabs(phase[r] - avg);
+      float d = fabs(phasev[r] - avg);
       if (d > 0.5f) d = 1.0f - d;
       if (d > 0.08f) locked = false;
     }
-    if (locked) { score++; statusMsg = "LOCKED"; playSfx(SFX_HIT); }
-    else { statusMsg = "UNLOCKED"; playSfx(SFX_MISS); }
+    if (locked) {
+      score++;
+      statusMsg = "LOCKED";
+      playSfx(0);
+      noteHighscore();
+      if (score % 3 == 0) playWinMelody(PHASE);
+    } else {
+      statusMsg = "MISS";
+      playSfx(1);
+    }
     displayDirty = true;
   }
-  drawGameHUD("PHASE LOCK");
+  drawHUD("PHASE");
 }
 
 // ── Color Memory ──
@@ -589,57 +691,55 @@ void colorUpdate(unsigned long now) {
     }
     FastLED.show();
     if (now > colorShowUntil) { colorShowing = false; statusMsg = "FIND RED"; displayDirty = true; }
-    drawGameHUD("COLOR");
+    drawHUD("COLOR");
     return;
   }
 
-  int delta = readEncoder();
-  if (delta != 0) {
-    selectedRing = (selectedRing + delta + 6) % 6;
-    playSfx(SFX_SELECT);
+  static unsigned long cycle = 0;
+  if (now - cycle > 450) {
+    cycle = now;
+    selectedRing = (selectedRing + 1) % 6;
   }
-
   FastLED.clear();
   for (int i = 0; i < numLeds[selectedRing]; i += 3)
-    leds[ringOffset(selectedRing) + i] = CRGB(40, 40, 80);
+    leds[ringOffset(selectedRing) + i] = CRGB(50, 20, 20);
   FastLED.show();
 
   if (buttonPressed(now)) {
-    if (selectedRing == colorTarget) { score++; statusMsg = "OK"; playSfx(SFX_HIT); }
-    else { statusMsg = "WRONG"; playSfx(SFX_MISS); score = max(0, score - 1); }
+    if (selectedRing == colorTarget) {
+      score++;
+      statusMsg = "OK";
+      playSfx(0);
+      noteHighscore();
+      if (score % 3 == 0) playWinMelody(COLOR);
+    } else {
+      statusMsg = "WRONG";
+      playSfx(1);
+    }
     colorNew();
   }
-  drawGameHUD("COLOR");
+  drawHUD("COLOR");
 }
 
 // ── Gravity Well ──
 void gravityReset() {
   gravRing = 0;
-  gravPos = random(numLeds[0]);
+  gravPos = 0;
   score = 0;
-  windowMs = 280;
+  windowMs = 260;
   lastPulse = 0;
   statusMsg = "";
   displayDirty = true;
 }
 
 void gravityUpdate(unsigned long now) {
-  int delta = readEncoder();
-  if (delta != 0) {
-    windowMs = constrain(windowMs + delta * 10, 120, 500);
-    playSfx(SFX_SELECT);
+  static unsigned long lastStep = 0;
+  if (now - lastStep > 40) {
+    lastStep = now;
+    gravPos++;
+    if (gravPos >= numLeds[gravRing]) gravPos = 0;
   }
-
-  static unsigned long lastMove = 0;
-  if (now - lastMove > 40) {
-    lastMove = now;
-    gravPos = (gravPos + 1) % numLeds[gravRing];
-  }
-
   FastLED.clear();
-  for (int r = 0; r < NUM_RINGS; r++)
-    for (int i = 0; i < numLeds[r]; i += 8)
-      leds[ringOffset(r) + i] = CRGB(8, 8, 12);
   setRingPixel(gravRing, gravPos, CRGB::White);
   leds[totalLeds - 1] = (gravRing >= NUM_RINGS - 2) ? CRGB::Yellow : CRGB::Blue;
   FastLED.show();
@@ -650,55 +750,57 @@ void gravityUpdate(unsigned long now) {
     if (dt > 200 && dt < 200 + windowMs) {
       if (gravRing < NUM_RINGS - 1) {
         gravRing++;
-        gravPos = gravPos * numLeds[gravRing] / numLeds[gravRing - 1];
+        gravPos = 0;
         statusMsg = "IN";
-        playSfx(SFX_HIT);
+        playSfx(0);
       } else {
         score++;
         statusMsg = "CAPTURE";
-        playSfx(SFX_LEVEL);
+        noteHighscore();
+        playWinMelody(GRAVITY);
         gravRing = 0;
       }
     } else {
       if (gravRing > 0) gravRing--;
       statusMsg = "PUSH";
-      playSfx(SFX_MISS);
+      playSfx(1);
     }
     displayDirty = true;
   }
-  drawGameHUD("GRAVITY");
+  drawHUD("GRAVITY");
 }
 
 void launchGame(Game g) {
   currentGame = g;
+  phase = INTRO;
   FastLED.clear();
   FastLED.show();
   switch (g) {
-    case ORBITAL:    orbitalReset(); break;
-    case OBSESSION:  obsessionReset(true); break;
-    case RADIAL:     radialReset(); break;
-    case SEQUENCE:   sequenceReset(); break;
-    case DEFENDER:   defenderReset(); break;
-    case PHASE:      phaseReset(); break;
-    case COLOR:      colorReset(); break;
-    case GRAVITY:    gravityReset(); break;
+    case ORBITAL:   orbitalReset(); break;
+    case OBSESSION: obsessionReset(true); break;
+    case RADIAL:    radialReset(); break;
+    case SEQUENCE:  sequenceReset(); break;
+    case DEFENDER:  defenderReset(); break;
+    case PHASE:     phaseReset(); break;
+    case COLOR:     colorReset(); break;
+    case GRAVITY:   gravityReset(); break;
     default: break;
   }
   displayDirty = true;
-  playSfx(SFX_SELECT);
 }
 
 void returnToMenu() {
   currentGame = MENU;
+  phase = INTRO;
   displayDirty = true;
   FastLED.clear();
   FastLED.show();
-  playSfx(SFX_MENU);
+  playSfx(3);
 }
 
 void setup() {
   Serial.begin(115200);
-  randomSeed(analogRead(0) ^ millis());
+  randomSeed(esp_random());
 
   tft.begin();
   tft.setRotation(0);
@@ -707,7 +809,7 @@ void setup() {
   centerText("ARCADE", 115, 2, GC9A01A_CYAN);
 
   FastLED.addLeds<WS2812B, LED_PIN, GRB>(leds, totalLeds);
-  FastLED.setBrightness(60);
+  FastLED.setBrightness(40);
   FastLED.clear();
   FastLED.show();
 
@@ -716,43 +818,50 @@ void setup() {
   pinMode(ENCODER_CLK, INPUT_PULLUP);
   pinMode(ENCODER_DT, INPUT);
   pinMode(BUZZER_PIN, OUTPUT);
-
   lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
 
+  loadHighscores();
   opl2Init();
-  delay(600);
+  delay(400);
   displayDirty = true;
 }
 
 void loop() {
   unsigned long now = millis();
 
-  if (currentGame != MENU && encoderButtonPressed(now))
+  if (currentGame != MENU && encoderButtonPressed(now)) {
     returnToMenu();
+    return;
+  }
 
   if (currentGame == MENU) {
     int delta = readEncoder();
     if (delta != 0) {
       menuSel = (menuSel + delta + NUM_GAMES) % NUM_GAMES;
       displayDirty = true;
-      playSfx(SFX_MENU);
     }
     if (buttonPressed(now, 300))
       launchGame((Game)menuSel);
     drawMenu();
+  } else if (phase == INTRO) {
+    drawIntro();
+    if (buttonPressed(now, 300)) {
+      phase = PLAY;
+      displayDirty = true;
+      playSfx(3);
+    }
   } else {
     switch (currentGame) {
-      case ORBITAL:    orbitalUpdate(now); break;
-      case OBSESSION:  obsessionUpdate(now); break;
-      case RADIAL:     radialUpdate(now); break;
-      case SEQUENCE:   sequenceUpdate(now); break;
-      case DEFENDER:   defenderUpdate(now); break;
-      case PHASE:      phaseUpdate(now); break;
-      case COLOR:      colorUpdate(now); break;
-      case GRAVITY:    gravityUpdate(now); break;
+      case ORBITAL:   orbitalUpdate(now); break;
+      case OBSESSION: obsessionUpdate(now); break;
+      case RADIAL:    radialUpdate(now); break;
+      case SEQUENCE:  sequenceUpdate(now); break;
+      case DEFENDER:  defenderUpdate(now); break;
+      case PHASE:     phaseUpdate(now); break;
+      case COLOR:     colorUpdate(now); break;
+      case GRAVITY:   gravityUpdate(now); break;
       default: break;
     }
   }
-
-  delay(8);
+  delay(6);
 }
