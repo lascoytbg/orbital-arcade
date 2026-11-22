@@ -95,6 +95,8 @@ int obsRing = 0;
 int obsessed[8];
 uint8_t obsHue = 160;
 unsigned long obsMove = 0;
+int obsEncAccum = 0;
+unsigned long obsEncTick = 0;
 
 struct Threat { int ring; int pos; unsigned long lastMove; bool active; };
 Threat threats[6];
@@ -278,38 +280,53 @@ void obsessionReset(bool freshColor) {
   for (int i = 0; i < PLAY_RINGS; i++) obsessed[i] = -1;
   if (freshColor) obsHue = random(256);
   obsPlanet = random(numLeds[0]);
+  if (obsPlanet == obsPos) obsPlanet = (obsPlanet + 20) % numLeds[0];
   obsMove = millis();
+  obsEncAccum = 0;
   score = 0; level = 1; lives = 3;
   statusMsg = "";
   displayDirty = true;
 }
 
 void obsessionUpdate(unsigned long now) {
-  int speed = 50 - min(level * 3, 25) - obsRing;
-  if (speed < 18) speed = 18;
+  int n = numLeds[obsRing];
+  int speed = 48 - min(level * 2, 16);
+  if (speed < 22) speed = 22;
 
-  if (now - obsMove > (unsigned)speed) {
-    obsMove = now;
-    obsPos = (obsPos + obsDir + numLeds[obsRing]) % numLeds[obsRing];
+  int steps = 0;
+  while (now - obsMove >= (unsigned)speed && steps < 2) {
+    obsMove += speed;
+    obsPos = (obsPos + obsDir + n) % n;
+    steps++;
   }
+  if (now - obsMove > 1000) obsMove = now;
 
   FastLED.clear();
+  for (int i = 0; i < n; i += 2)
+    setRingPixel(obsRing, i, CRGB(8, 8, 12));
   for (int r = 0; r < obsRing && r < PLAY_RINGS; r++) {
     if (obsessed[r] >= 0)
       setRingPixel(r, obsessed[r], CHSV(obsHue, 220, 140));
   }
-  setRingPixel(obsRing, obsPlanet, CRGB(50, 50, 50));
+  setRingPixel(obsRing, obsPlanet, CRGB(220, 220, 220));
   setRingPixel(obsRing, obsPos, CHSV(obsHue, 255, 230));
-  setRingPixel(obsRing, (obsPos - obsDir + numLeds[obsRing]) % numLeds[obsRing],
-               CHSV(obsHue, 200, 80));
+  setRingPixel(obsRing, (obsPos - obsDir + n) % n, CHSV(obsHue, 200, 90));
   leds[totalLeds - 1] = CHSV(obsHue, 180, 40 + lives * 40);
   FastLED.show();
 
+  // Ignore single glitches on the floating DT pin; reverse only on a clear turn
   int delta = readEncoder();
-  if (delta != 0) { obsDir *= -1; playSfx(SFX_MENU); }
+  if (delta != 0) {
+    if (now - obsEncTick > 200) obsEncAccum = 0;
+    obsEncAccum += delta;
+    obsEncTick = now;
+  }
+  if (abs(obsEncAccum) >= 3) {
+    obsDir *= -1;
+    obsEncAccum = 0;
+  }
 
   if (buttonPressed(now)) {
-    int n = numLeds[obsRing];
     int d = abs(obsPos - obsPlanet);
     if (d > n / 2) d = n - d;
     if (d <= 1) {
@@ -330,7 +347,9 @@ void obsessionUpdate(unsigned long now) {
       } else {
         obsPos = random(numLeds[obsRing]);
         obsPlanet = random(numLeds[obsRing]);
+        if (obsPlanet == obsPos) obsPlanet = (obsPlanet + numLeds[obsRing] / 3) % numLeds[obsRing];
       }
+      obsMove = now;
     } else {
       lives--;
       playSfx(SFX_MISS);
