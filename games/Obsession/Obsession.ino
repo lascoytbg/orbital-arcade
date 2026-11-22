@@ -1,13 +1,7 @@
 /**
- * Obsession — timing game (standalone)
- * Instruction and high score on the round display, then the button starts.
- * Encoder is not used. Encoder switch returns to the start screen.
- * Comet always walks the ring one LED at a time and wraps.
- *
- * Pins:
- *   TFT CS=5 DC=2 RST=4  MOSI=23 SCK=18
- *   WS2812=27  Button=32  Encoder SW=35  Buzzer=25
- *   OPL2 A0=14 LATCH=15 RESET=21 DATA=22 SHIFT=26
+ * Obsession — standalone
+ * Encoder reverses the comet. Button hits the planet.
+ * Encoder switch returns to the intro.
  */
 
 #include <FastLED.h>
@@ -21,8 +15,10 @@
 #define TFT_RST  4
 #define LED_PIN  27
 #define BUTTON_PIN 32
-#define ENCODER_SW 35
-#define BUZZER_PIN 25
+#define ENCODER_CLK 33
+#define ENCODER_DT  34
+#define ENCODER_SW  35
+#define BUZZER_PIN  25
 #define USE_BUZZER  1
 
 const int numLeds[] = {60, 48, 40, 32, 24, 16, 12, 8, 1};
@@ -38,6 +34,7 @@ enum Phase { INTRO, PLAY };
 Phase phase = INTRO;
 
 int cometPos = 0;
+int cometDir = 1;
 int planetPos = 0;
 int currentRing = 0;
 int obsessed[PLAY_RINGS];
@@ -53,6 +50,8 @@ String statusMsg = "";
 
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
+int lastEncState = 0;
+const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
 void centerText(const char *str, int y, uint8_t size, uint16_t color) {
   tft.setTextSize(size);
@@ -81,6 +80,16 @@ void setRingPixel(int ring, int index, CRGB color) {
   leds[ringOffset(ring) + index] = color;
 }
 
+int readEncoder() {
+  int clk = digitalRead(ENCODER_CLK);
+  int dt  = digitalRead(ENCODER_DT);
+  int state = (clk << 1) | dt;
+  int idx = (lastEncState << 2) | state;
+  int delta = encTable[idx & 0x0F];
+  lastEncState = state;
+  return delta;
+}
+
 void opl2Tone(uint16_t fnum, uint8_t block, uint8_t vol) {
   if (!opl2Present) return;
   opl2Write(0x20, 0x21);
@@ -94,10 +103,7 @@ void opl2Tone(uint16_t fnum, uint8_t block, uint8_t vol) {
   opl2Write(0xA0, fnum & 0xFF);
   opl2Write(0xB0, ((block & 7) << 2) | 0x20 | ((fnum >> 8) & 3));
 }
-
-void opl2ToneOff() {
-  if (opl2Present) opl2Write(0xB0, 0x00);
-}
+void opl2ToneOff() { if (opl2Present) opl2Write(0xB0, 0x00); }
 
 void playSfx(int kind) {
   if (opl2Present) {
@@ -108,7 +114,7 @@ void playSfx(int kind) {
     return;
   }
 #if USE_BUZZER
-  tone(BUZZER_PIN, kind == 0 ? 1200 : 200, kind == 0 ? 40 : 80);
+  tone(BUZZER_PIN, kind == 0 ? 1200 : 200, 40);
 #endif
 }
 
@@ -130,16 +136,13 @@ void playWinMelody() {
 }
 
 void noteBest() {
-  if (score > best) {
-    best = score;
-    prefs.putInt("best", best);
-    statusMsg = "NEW BEST";
-  }
+  if (score > best) { best = score; prefs.putInt("best", best); statusMsg = "NEW BEST"; }
 }
 
 void resetRound(bool freshColor) {
   currentRing = 0;
   cometPos = 0;
+  cometDir = 1;
   for (int i = 0; i < PLAY_RINGS; i++) obsessed[i] = -1;
   if (freshColor) cometHue = random(256);
   planetPos = numLeds[0] / 3;
@@ -147,10 +150,7 @@ void resetRound(bool freshColor) {
 }
 
 void fullReset() {
-  score = 0;
-  level = 1;
-  lives = 3;
-  statusMsg = "";
+  score = 0; level = 1; lives = 3; statusMsg = "";
   resetRound(true);
   displayDirty = true;
 }
@@ -160,7 +160,7 @@ void drawIntro() {
   displayDirty = false;
   tft.fillScreen(GC9A01A_BLACK);
   centerText("OBSESSION", 50, 2, GC9A01A_CYAN);
-  centerText("Hit the planet", 95, 1, GC9A01A_WHITE);
+  centerText("Enc=dir  Btn=hit", 95, 1, GC9A01A_WHITE);
   char buf[24];
   snprintf(buf, sizeof(buf), "Best %d", best);
   centerText(buf, 125, 2, GC9A01A_YELLOW);
@@ -179,32 +179,29 @@ void drawHUD() {
   centerText(buf, 80, 1, GC9A01A_YELLOW);
   snprintf(buf, sizeof(buf), "Ring %d/8", currentRing + 1);
   centerText(buf, 110, 2, GC9A01A_GREEN);
-  if (statusMsg.length() > 0)
-    centerText(statusMsg.c_str(), 145, 1, GC9A01A_ORANGE);
+  if (statusMsg.length() > 0) centerText(statusMsg.c_str(), 145, 1, GC9A01A_ORANGE);
   centerText("EncSW = exit", 190, 1, GC9A01A_DARKGREY);
 }
 
 void setup() {
   Serial.begin(115200);
   randomSeed(esp_random());
-
   tft.begin();
   tft.setRotation(0);
   tft.fillScreen(GC9A01A_BLACK);
   centerText("OBSESSION", 100, 2, GC9A01A_CYAN);
-
   FastLED.addLeds<WS2812B, LED_PIN, GRB>(leds, totalLeds);
   FastLED.setBrightness(40);
   FastLED.clear();
   FastLED.show();
-
   pinMode(BUTTON_PIN, INPUT_PULLUP);
   pinMode(ENCODER_SW, INPUT);
+  pinMode(ENCODER_CLK, INPUT_PULLUP);
+  pinMode(ENCODER_DT, INPUT);
   pinMode(BUZZER_PIN, OUTPUT);
-
+  lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
   prefs.begin("obsess", false);
   best = prefs.getInt("best", 0);
-
   opl2Init();
   fullReset();
   phase = INTRO;
@@ -213,14 +210,12 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
-
   if (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500) {
     lastEncSw = now;
     phase = INTRO;
     fullReset();
     return;
   }
-
   if (phase == INTRO) {
     drawIntro();
     if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > 300) {
@@ -235,24 +230,19 @@ void loop() {
 
   if (currentRing < 0 || currentRing >= PLAY_RINGS) currentRing = 0;
   int n = numLeds[currentRing];
-
-  // One LED per tick, wrap at the end of the ring. Always completes the circle.
+  if (readEncoder() != 0) cometDir *= -1;
   if (now - lastMove >= 36) {
     lastMove = now;
-    cometPos++;
-    if (cometPos >= n) cometPos = 0;
+    cometPos = (cometPos + cometDir + n) % n;
   }
 
   FastLED.clear();
   for (int r = 0; r < currentRing; r++) {
-    if (obsessed[r] >= 0)
-      setRingPixel(r, obsessed[r], CHSV(cometHue, 200, 120));
+    if (obsessed[r] >= 0) setRingPixel(r, obsessed[r], CHSV(cometHue, 200, 120));
   }
   setRingPixel(currentRing, planetPos, CRGB::White);
   setRingPixel(currentRing, cometPos, CHSV(cometHue, 255, 230));
-  int trail = cometPos - 1;
-  if (trail < 0) trail = n - 1;
-  setRingPixel(currentRing, trail, CHSV(cometHue, 180, 70));
+  setRingPixel(currentRing, (cometPos - cometDir + n) % n, CHSV(cometHue, 180, 70));
   leds[totalLeds - 1] = CHSV(cometHue, 160, 30 + lives * 40);
   FastLED.show();
 
@@ -292,12 +282,6 @@ void loop() {
     }
     displayDirty = true;
   }
-
-  char buf[24];
-  snprintf(buf, sizeof(buf), "%d/%d", cometPos, n);
-  tft.fillRect(80, 165, 80, 14, GC9A01A_BLACK);
-  centerText(buf, 168, 1, GC9A01A_DARKGREY);
-
   drawHUD();
   delay(6);
 }
