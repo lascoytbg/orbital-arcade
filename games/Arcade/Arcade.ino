@@ -154,11 +154,22 @@ bool buttonPressed(unsigned long now, int debounce = 280) {
 }
 
 bool encoderButtonPressed(unsigned long now) {
-  if (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500) {
-    lastEncSw = now;
-    return true;
+  // GPIO 35 is input-only (no pull-up). Require a stable LOW
+  // and a clean high-to-low edge so bounce and float are ignored.
+  static bool wasHigh = true;
+  int low = 0;
+  for (int i = 0; i < 8; i++) {
+    if (digitalRead(ENCODER_SW) == LOW) low++;
+    delayMicroseconds(250);
   }
-  return false;
+  bool isLow = (low >= 6);
+  bool pressed = false;
+  if (isLow && wasHigh && now - lastEncSw > 450) {
+    pressed = true;
+    lastEncSw = now;
+  }
+  wasHigh = !isLow;
+  return pressed;
 }
 
 // ── Attract scenes ──
