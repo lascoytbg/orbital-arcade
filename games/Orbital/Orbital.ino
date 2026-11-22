@@ -1,10 +1,9 @@
 /**
  * ORBITAL — standalone
- * Intro shows the instruction and best score. Button starts.
- * Encoder is not used. Encoder switch returns to the intro.
+ * Encoder reverses direction. Button hits. Encoder switch exits.
  */
 #define GAME_TITLE "ORBITAL"
-#define GAME_HELP "Hit the mark"
+#define GAME_HELP "Enc=dir  Btn=hit"
 #define PREF_NS "orbital"
 #define WIN_BLOCK 4
 const uint16_t WIN_NOTES[4] = {0x16B, 0x181, 0x1A0, 0x1C0};
@@ -46,6 +45,8 @@ String statusMsg = "";
 
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
+int lastEncState = 0;
+const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
 void centerText(const char *str, int y, uint8_t size, uint16_t color) {
   tft.setTextSize(size);
@@ -74,6 +75,16 @@ void setRingPixel(int ring, int index, CRGB color) {
   leds[ringOffset(ring) + index] = color;
 }
 
+int readEncoder() {
+  int clk = digitalRead(ENCODER_CLK);
+  int dt  = digitalRead(ENCODER_DT);
+  int state = (clk << 1) | dt;
+  int idx = (lastEncState << 2) | state;
+  int delta = encTable[idx & 0x0F];
+  lastEncState = state;
+  return delta;
+}
+
 void opl2Tone(uint16_t fnum, uint8_t block, uint8_t vol) {
   if (!opl2Present) return;
   opl2Write(0x20, 0x21);
@@ -87,22 +98,18 @@ void opl2Tone(uint16_t fnum, uint8_t block, uint8_t vol) {
   opl2Write(0xA0, fnum & 0xFF);
   opl2Write(0xB0, ((block & 7) << 2) | 0x20 | ((fnum >> 8) & 3));
 }
-
-void opl2ToneOff() {
-  if (opl2Present) opl2Write(0xB0, 0x00);
-}
+void opl2ToneOff() { if (opl2Present) opl2Write(0xB0, 0x00); }
 
 void playSfx(int kind) {
   if (opl2Present) {
     if (kind == 0) opl2Tone(0x1A0, 5, 0x10);
-    else if (kind == 2) opl2Tone(0x100, 6, 0x18);
     else opl2Tone(0x080, 2, 0x10);
     delay(kind == 1 ? 60 : 30);
     opl2ToneOff();
     return;
   }
 #if USE_BUZZER
-  tone(BUZZER_PIN, kind == 0 ? 1200 : (kind == 2 ? 1400 : 200), 40);
+  tone(BUZZER_PIN, kind == 0 ? 1200 : 200, 40);
 #endif
 }
 
@@ -123,11 +130,7 @@ void playWinMelody() {
 }
 
 void noteBest() {
-  if (score > best) {
-    best = score;
-    prefs.putInt("best", best);
-    statusMsg = "NEW BEST";
-  }
+  if (score > best) { best = score; prefs.putInt("best", best); statusMsg = "NEW BEST"; }
 }
 
 bool buttonPressed(unsigned long now, int debounce = 280) {
@@ -168,27 +171,8 @@ void drawHUD() {
   centerText("EncSW = exit", 200, 1, GC9A01A_DARKGREY);
 }
 
-void beginHardware() {
-  Serial.begin(115200);
-  randomSeed(esp_random());
-  tft.begin();
-  tft.setRotation(0);
-  tft.fillScreen(GC9A01A_BLACK);
-  centerText(GAME_TITLE, 100, 2, GC9A01A_CYAN);
-  FastLED.addLeds<WS2812B, LED_PIN, GRB>(leds, totalLeds);
-  FastLED.setBrightness(40);
-  FastLED.clear();
-  FastLED.show();
-  pinMode(BUTTON_PIN, INPUT_PULLUP);
-  pinMode(ENCODER_SW, INPUT);
-  pinMode(BUZZER_PIN, OUTPUT);
-  prefs.begin(PREF_NS, false);
-  best = prefs.getInt("best", 0);
-  opl2Init();
-}
-
 const int ORB_RINGS[3] = {0, 2, 4};
-int pos[3], target[3];
+int pos[3], target[3], dirv[3];
 unsigned long lastMove[3];
 int activeIdx = 0;
 
@@ -196,6 +180,7 @@ void resetGame() {
   for (int i = 0; i < 3; i++) {
     int r = ORB_RINGS[i];
     pos[i] = 0;
+    dirv[i] = 1;
     target[i] = numLeds[r] / 2;
     lastMove[i] = millis();
   }
@@ -206,6 +191,7 @@ void resetGame() {
 }
 
 void playUpdate(unsigned long now) {
+  if (readEncoder() != 0) dirv[activeIdx] *= -1;
   int baseSpeed = 55 - min(level * 4, 30);
   FastLED.clear();
   for (int i = 0; i < 3; i++) {
@@ -214,15 +200,13 @@ void playUpdate(unsigned long now) {
     int spd = baseSpeed + i * 8;
     if (i == activeIdx && now - lastMove[i] > (unsigned)spd) {
       lastMove[i] = now;
-      pos[i]++;
-      if (pos[i] >= n) pos[i] = 0;
+      pos[i] = (pos[i] + dirv[i] + n) % n;
     }
     setRingPixel(r, target[i], CRGB(40, 40, 40));
     setRingPixel(r, pos[i], (i == activeIdx) ? CHSV(160, 255, 220) : CHSV(160, 120, 60));
   }
   leds[totalLeds - 1] = CRGB(0, 40 + lives * 40, 0);
   FastLED.show();
-
   if (buttonPressed(now)) {
     int r = ORB_RINGS[activeIdx];
     int n = numLeds[r];
@@ -257,7 +241,25 @@ void playUpdate(unsigned long now) {
 }
 
 void setup() {
-  beginHardware();
+  Serial.begin(115200);
+  randomSeed(esp_random());
+  tft.begin();
+  tft.setRotation(0);
+  tft.fillScreen(GC9A01A_BLACK);
+  centerText(GAME_TITLE, 100, 2, GC9A01A_CYAN);
+  FastLED.addLeds<WS2812B, LED_PIN, GRB>(leds, totalLeds);
+  FastLED.setBrightness(40);
+  FastLED.clear();
+  FastLED.show();
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  pinMode(ENCODER_SW, INPUT);
+  pinMode(ENCODER_CLK, INPUT_PULLUP);
+  pinMode(ENCODER_DT, INPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+  lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
+  prefs.begin(PREF_NS, false);
+  best = prefs.getInt("best", 0);
+  opl2Init();
   resetGame();
   phase = INTRO;
   displayDirty = true;
