@@ -89,6 +89,7 @@ Each sketch lives in its own folder:
 
 ### Games
 - **HardwareTest** (`games/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
+- **EncoderTest** (`games/EncoderTest/`) — shows the encoder count and raw CLK / DT / SW levels. Use this to check the encoder and the GPIO 34/35 pull-ups.
 - **Orbital** (`games/Orbital/`) — classic timing game on the 60/40/24 rings. A cursor spins; press the button when it lands on the target. Encoder reverses direction.
 - **Obsession** (`games/Obsession/`) — timing game on every ring except the center. A colored comet spins; press when it hits the random planet. The planet takes your color. Reach the center to finish. Same scoring as Orbital. Comet color changes each new game. OPL2 sound effects.
 - **RadialSync** (`games/RadialSync/`) — several rings move at once. Press when most of them are aligned on their targets. Encoder reverses one ring.
