@@ -1,8 +1,8 @@
 /**
  * Orbital Arcade — combined sketch
  * Menu: encoder scrolls, button opens a game.
- * Each game shows a short instruction and the high score, then waits
- * for the button. Encoder is used in play. Encoder switch returns to the menu.
+ * Attract mode (starfield, orbits, warp, pulse) loops on the LEDs
+ * while the menu is showing. Stops as soon as a game starts.
  *
  * Pins:
  *   TFT CS=5 DC=2 RST=4  MOSI=23 SCK=18
@@ -103,6 +103,11 @@ struct Threat { int ring; int pos; unsigned long lastMove; bool active; };
 Threat threats[6];
 int cursorPos = 0;
 
+// Attract mode
+int attractScene = 0;
+unsigned long attractStart = 0;
+const unsigned long ATTRACT_MS = 7000;
+
 void centerText(const char *str, int y, uint8_t size, uint16_t color) {
   tft.setTextSize(size);
   tft.setTextColor(color);
@@ -154,6 +159,82 @@ bool encoderButtonPressed(unsigned long now) {
     return true;
   }
   return false;
+}
+
+// ── Attract scenes ──
+void attractStarfield(unsigned long now) {
+  fadeToBlackBy(leds, totalLeds, 30);
+  for (int i = 0; i < 8; i++) {
+    if (random(8) < 3) {
+      int r = random(NUM_RINGS);
+      setRingPixel(r, random(numLeds[r]),
+                   CHSV(150 + random(70), 60 + random(40), random(60, 255)));
+    }
+  }
+  if ((now / 200) % 5 == 0) leds[random(totalLeds)] = CRGB::White;
+  leds[totalLeds - 1] = CHSV(200, 80, 40);
+  FastLED.show();
+}
+
+void attractOrbit(unsigned long now) {
+  FastLED.clear();
+  uint32_t t = now / 18;
+  for (int r = 0; r < NUM_RINGS; r++) {
+    int n = numLeds[r];
+    int dirv = (r % 2) ? -1 : 1;
+    int spd = 1 + (r % 4);
+    int p = (int)(t * spd * dirv / (1 + r / 4) + r * 5);
+    p = (p % n + n) % n;
+    setRingPixel(r, p, CHSV(r * 28, 220, 220));
+    setRingPixel(r, (p + n / 3) % n, CHSV(r * 28 + 100, 180, 120));
+    if (n > 12) setRingPixel(r, (p + (2 * n) / 3) % n, CHSV(r * 28 + 40, 140, 70));
+  }
+  leds[totalLeds - 1] = CHSV(now / 15, 200, 200);
+  FastLED.show();
+}
+
+void attractWarp(unsigned long now) {
+  FastLED.clear();
+  uint32_t t = now / 6;
+  for (int r = 0; r < NUM_RINGS; r++) {
+    int n = numLeds[r];
+    int phase = (t * (r + 2)) % n;
+    for (int k = 0; k < 4; k++) {
+      int p = (phase + k) % n;
+      uint8_t v = 255 - k * 55;
+      setRingPixel(r, p, CHSV(190, 30, v));
+    }
+  }
+  leds[totalLeds - 1] = CRGB(255, 255, 220);
+  FastLED.show();
+}
+
+void attractPulse(unsigned long now) {
+  uint8_t wave = (now / 50) % (NUM_RINGS * 2);
+  FastLED.clear();
+  for (int r = 0; r < NUM_RINGS; r++) {
+    int dist = abs((int)wave - r);
+    if (dist > NUM_RINGS) dist = NUM_RINGS * 2 - dist;
+    if (dist < 3) {
+      CRGB c = CHSV(140 + r * 10, 200, 220 - dist * 70);
+      int off = ringOffset(r);
+      for (int i = 0; i < numLeds[r]; i++) leds[off + i] = c;
+    }
+  }
+  FastLED.show();
+}
+
+void attractUpdate(unsigned long now) {
+  if (now - attractStart > ATTRACT_MS) {
+    attractStart = now;
+    attractScene = (attractScene + 1) % 4;
+  }
+  switch (attractScene) {
+    case 0: attractStarfield(now); break;
+    case 1: attractOrbit(now); break;
+    case 2: attractWarp(now); break;
+    default: attractPulse(now); break;
+  }
 }
 
 void opl2Tone(uint16_t fnum, uint8_t block, uint8_t vol) {
@@ -307,7 +388,6 @@ void orbitalReset() {
 void orbitalUpdate(unsigned long now) {
   int delta = readEncoder();
   if (delta != 0) dir[activeIdx] *= -1;
-
   int baseSpeed = 55 - min(level * 4, 30);
   FastLED.clear();
   for (int i = 0; i < 3; i++) {
@@ -323,7 +403,6 @@ void orbitalUpdate(unsigned long now) {
   }
   leds[totalLeds - 1] = CRGB(0, 40 + lives * 40, 0);
   FastLED.show();
-
   if (buttonPressed(now)) {
     int r = ORB_RINGS[activeIdx];
     int n = numLeds[r];
@@ -374,15 +453,12 @@ void obsessionUpdate(unsigned long now) {
   if (obsRing < 0 || obsRing >= PLAY_RINGS) obsRing = 0;
   int n = numLeds[obsRing];
   if (n < 1) n = 1;
-
   int delta = readEncoder();
   if (delta != 0) obsDir *= -1;
-
   if (now - obsMove >= 36) {
     obsMove = now;
     obsPos = (obsPos + obsDir + n) % n;
   }
-
   FastLED.clear();
   for (int r = 0; r < obsRing; r++) {
     if (obsessed[r] >= 0 && obsessed[r] < numLeds[r])
@@ -390,11 +466,9 @@ void obsessionUpdate(unsigned long now) {
   }
   setRingPixel(obsRing, obsPlanet, CRGB::White);
   setRingPixel(obsRing, obsPos, CHSV(obsHue, 255, 230));
-  int trail = (obsPos - obsDir + n) % n;
-  setRingPixel(obsRing, trail, CHSV(obsHue, 180, 70));
+  setRingPixel(obsRing, (obsPos - obsDir + n) % n, CHSV(obsHue, 180, 70));
   leds[totalLeds - 1] = CHSV(obsHue, 160, 30 + lives * 40);
   FastLED.show();
-
   if (buttonPressed(now)) {
     int d = abs(obsPos - obsPlanet);
     if (d > n / 2) d = n - d;
@@ -445,7 +519,6 @@ void radialReset() {
 void radialUpdate(unsigned long now) {
   int delta = readEncoder();
   if (delta != 0) dir[0] *= -1;
-
   int spd = 50 - min(score / 5, 30);
   FastLED.clear();
   for (int r = 0; r < 4; r++) {
@@ -457,7 +530,6 @@ void radialUpdate(unsigned long now) {
     setRingPixel(r, target[r], CRGB(50, 50, 50));
   }
   FastLED.show();
-
   if (buttonPressed(now)) {
     int aligned = 0;
     for (int r = 0; r < 4; r++) {
@@ -511,15 +583,12 @@ void sequenceUpdate(unsigned long now) {
     drawHUD("SEQUENCE");
     return;
   }
-
   int delta = readEncoder();
   if (delta != 0) selectedRing = (selectedRing + delta + 6) % 6;
-
   FastLED.clear();
   for (int j = 0; j < numLeds[selectedRing]; j += 3)
     leds[ringOffset(selectedRing) + j] = CRGB(30, 30, 70);
   FastLED.show();
-
   if (buttonPressed(now)) {
     if (selectedRing == sequence[playerStep]) {
       playerStep++;
@@ -561,10 +630,8 @@ void spawnThreat() {
 void defenderUpdate(unsigned long now) {
   static unsigned long lastSpawn = 0;
   if (now - lastSpawn > 1800) { spawnThreat(); lastSpawn = now; }
-
   int delta = readEncoder();
   if (delta != 0) cursorPos = (cursorPos + delta + numLeds[4]) % numLeds[4];
-
   FastLED.clear();
   for (int i = 0; i < 6; i++) {
     if (!threats[i].active) continue;
@@ -589,7 +656,6 @@ void defenderUpdate(unsigned long now) {
   setRingPixel(4, cursorPos, CRGB::Cyan);
   leds[totalLeds - 1] = CRGB(0, 40 + lives * 30, 0);
   FastLED.show();
-
   if (buttonPressed(now, 120)) {
     for (int i = 0; i < 6; i++) {
       if (threats[i].active && threats[i].ring == 4 && abs(threats[i].pos - cursorPos) <= 1) {
@@ -615,7 +681,6 @@ void phaseReset() {
 void phaseUpdate(unsigned long now) {
   int delta = readEncoder();
   if (delta != 0) speedv[0] = constrain(speedv[0] + delta * 0.05f, 0.2f, 2.5f);
-
   FastLED.clear();
   for (int r = 0; r < 5; r++) {
     phasev[r] += speedv[r] * 0.03f;
@@ -625,7 +690,6 @@ void phaseUpdate(unsigned long now) {
     setRingPixel(r, 0, CRGB(30, 30, 30));
   }
   FastLED.show();
-
   if (buttonPressed(now)) {
     float avg = 0;
     for (int r = 0; r < 5; r++) avg += phasev[r];
@@ -676,15 +740,12 @@ void colorUpdate(unsigned long now) {
     drawHUD("COLOR");
     return;
   }
-
   int delta = readEncoder();
   if (delta != 0) selectedRing = (selectedRing + delta + 6) % 6;
-
   FastLED.clear();
   for (int i = 0; i < numLeds[selectedRing]; i += 3)
     leds[ringOffset(selectedRing) + i] = CRGB(50, 20, 20);
   FastLED.show();
-
   if (buttonPressed(now)) {
     if (selectedRing == colorTarget) {
       score++;
@@ -714,7 +775,6 @@ void gravityReset() {
 void gravityUpdate(unsigned long now) {
   int delta = readEncoder();
   if (delta != 0) windowMs = constrain(windowMs + delta * 10, 120, 500);
-
   static unsigned long lastStep = 0;
   if (now - lastStep > 40) {
     lastStep = now;
@@ -725,7 +785,6 @@ void gravityUpdate(unsigned long now) {
   setRingPixel(gravRing, gravPos, CRGB::White);
   leds[totalLeds - 1] = (gravRing >= NUM_RINGS - 2) ? CRGB::Yellow : CRGB::Blue;
   FastLED.show();
-
   if (buttonPressed(now, 150)) {
     unsigned long dt = now - lastPulse;
     lastPulse = now;
@@ -775,8 +834,7 @@ void returnToMenu() {
   currentGame = MENU;
   phase = INTRO;
   displayDirty = true;
-  FastLED.clear();
-  FastLED.show();
+  attractStart = millis();
   playSfx(3);
 }
 
@@ -800,6 +858,7 @@ void setup() {
   lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
   loadHighscores();
   opl2Init();
+  attractStart = millis();
   delay(400);
   displayDirty = true;
 }
@@ -819,6 +878,7 @@ void loop() {
     if (buttonPressed(now, 300))
       launchGame((Game)menuSel);
     drawMenu();
+    attractUpdate(now);
   } else if (phase == INTRO) {
     drawIntro();
     if (buttonPressed(now, 300)) {
