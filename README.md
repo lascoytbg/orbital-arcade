@@ -12,6 +12,25 @@ ESP32 multi-mode arcade machine built around a **241-LED concentric WS2812 matri
 - Piezo buzzer / speaker
 - SD card reader (SPI, shared bus with TFT)
 
+
+## BOM (short)
+
+| Part | Qty | Notes | Where to buy |
+|------|-----|-------|--------------|
+| ESP32 DevKit V1 / NODEMCU-ESP32 (30-pin, WROOM-32) | 1 | Must be the 30-pin layout. GPIO 16 is not broken out. | [Amazon](https://www.amazon.com/s?k=NODEMCU+ESP32+DEVKIT1+30+pin) · [AliExpress](https://www.aliexpress.com/w/wholesale-esp32-devkit-v1-30-pin.html) |
+| WS2812B strip, 60 LED/m | ~5 m | Cut into the nine rings (60/48/40/32/24/16/12/8/1). 5 V, data to GPIO 27. | [Amazon](https://www.amazon.com/s?k=WS2812B+60+LED+meter) · [AliExpress](https://www.aliexpress.com/w/wholesale-ws2812b-60-led.html) |
+| 1.28" round TFT, 240×240, GC9A01, SPI | 1 | SPI only (SDA = MOSI, SCL = SCK). 3.3 V. | [Amazon](https://www.amazon.com/s?k=GC9A01+1.28+round+TFT) · [LaskaKit](https://www.laskakit.cz/en/1-28--240x240-tft-ips-kulaty-barevny-displej-gc9a01--spi/) |
+| Rotary encoder (KY-040 style) | 1 | CLK / DT / SW. DT and SW need 10k pull-ups to 3.3 V. | [Amazon](https://www.amazon.com/s?k=KY-040+rotary+encoder) |
+| Momentary push button | 1 | Play button, active low. | [Amazon](https://www.amazon.com/s?k=momentary+push+button+6mm) |
+| Piezo buzzer or small speaker | 1 | Fallback audio on GPIO 25. | [Amazon](https://www.amazon.com/s?k=piezo+buzzer+module) |
+| Micro SD SPI reader module | 1 | Shared SPI with the TFT. Prefer a module with its own 3.3 V regulator. | [Amazon](https://www.amazon.com/dp/B07BJ2P6X6) |
+| Micro SD card (FAT32, ≤32 GB) | 1 | For Jukebox `.VGM` / `.IMF` files. | any |
+| Cheerful Electronics OPL2 Audio Board (YM3812) | 1 | Optional. Shift-register interface. | [Tindie](https://www.tindie.com/products/cheerful/opl2-audio-board/) · [Lectronz](https://lectronz.com/products/opl2-audio-board) · [cheerful.nl](https://www.cheerful.nl/) |
+| 10k resistors | 2 | Pull-ups for encoder DT (GPIO 34) and SW (GPIO 35). | any |
+| 5 V supply, ≥2 A | 1 | LEDs need real current. USB alone is usually not enough. | any |
+
+Prices and stock change. Search links stay valid longer than product pages.
+
 ## Display note (important)
 The **GC9A01 is SPI-only**. It does not support I2C.
 
