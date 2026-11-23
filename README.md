@@ -18,7 +18,7 @@ ESP32 multi-mode arcade machine built around a **241-LED concentric WS2812 matri
 | Part | Qty | Notes | Where to buy |
 |------|-----|-------|--------------|
 | ESP32 DevKit V1 / NODEMCU-ESP32 (30-pin, WROOM-32) | 1 | Must be the 30-pin layout. GPIO 16 is not broken out. | [Amazon](https://www.amazon.com/s?k=NODEMCU+ESP32+DEVKIT1+30+pin) · [AliExpress](https://www.aliexpress.com/w/wholesale-esp32-devkit-v1-30-pin.html) |
-| WS2812B strip, 60 LED/m | ~5 m | Cut into the nine rings (60/48/40/32/24/16/12/8/1). 5 V, data to GPIO 27. | [Amazon](https://www.amazon.com/s?k=WS2812B+60+LED+meter) · [AliExpress](https://www.aliexpress.com/w/wholesale-ws2812b-60-led.html) |
+| WS2812B LED rings | 1 set | Nine concentric rings (60/48/40/32/24/16/12/8/1), 241 LEDs total. 5 V, data to GPIO 27. | [AliExpress](https://www.aliexpress.com/item/1005006533647337.html) |
 | 1.28" round TFT, 240×240, GC9A01, SPI | 1 | SPI only (SDA = MOSI, SCL = SCK). 3.3 V. | [Amazon](https://www.amazon.com/s?k=GC9A01+1.28+round+TFT) · [LaskaKit](https://www.laskakit.cz/en/1-28--240x240-tft-ips-kulaty-barevny-displej-gc9a01--spi/) |
 | Rotary encoder (KY-040 style) | 1 | CLK / DT / SW. DT and SW need 10k pull-ups to 3.3 V. | [Amazon](https://www.amazon.com/s?k=KY-040+rotary+encoder) |
 | Momentary push button | 1 | Play button, active low. | [Amazon](https://www.amazon.com/s?k=momentary+push+button+6mm) |
