@@ -43,14 +43,14 @@ const char *gameNames[] = {
   "Defender", "Phase Lock", "Color", "Gravity"
 };
 const char *gameHelp[] = {
-  "Enc=dir  Btn=hit",
-  "Enc=dir  Btn=hit",
-  "Enc=dir  Btn=sync",
-  "Enc=pick  Btn=ok",
-  "Enc=aim  Btn=shoot",
-  "Enc=speed  Btn=lock",
-  "Enc=pick  Btn=ok",
-  "Enc=window  Btn=pulse"
+  "Time the hit on each ring",
+  "Paint planets your color",
+  "Sync the moving dots",
+  "Repeat the sequence",
+  "Shoot the threats",
+  "Lock the phases",
+  "Match the colors",
+  "Pulse in the window"
 };
 
 Game currentGame = MENU;
@@ -68,6 +68,8 @@ int lastEncState = 0;
 const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
+unsigned long btnDownSince = 0;
+bool btnWasDown = false;
 
 int pos[6];
 int dir[6];
@@ -148,6 +150,18 @@ int readEncoder() {
 bool buttonPressed(unsigned long now, int debounce = 280) {
   if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > (unsigned)debounce) {
     lastBtn = now;
+    return true;
+  }
+  return false;
+}
+
+// Returns true once when the play button has been held > 3 s.
+bool buttonLongPressed(unsigned long now) {
+  bool down = (digitalRead(BUTTON_PIN) == LOW);
+  if (down && !btnWasDown) btnDownSince = now;
+  btnWasDown = down;
+  if (down && now - btnDownSince > 3000) {
+    btnDownSince = now;
     return true;
   }
   return false;
@@ -354,12 +368,22 @@ void drawIntro() {
   if (!displayDirty) return;
   displayDirty = false;
   tft.fillScreen(GC9A01A_BLACK);
-  centerText(gameNames[currentGame], 50, 2, GC9A01A_CYAN);
-  centerText(gameHelp[currentGame], 90, 1, GC9A01A_WHITE);
+  centerText(gameNames[currentGame], 40, 2, GC9A01A_CYAN);
+  // Wrap the short description over two lines if needed
+  String d = gameHelp[currentGame];
+  if (d.length() > 20) {
+    int mid = d.length() / 2;
+    while (mid < (int)d.length() && d[mid] != ' ') mid++;
+    if (mid >= (int)d.length()) mid = d.length() / 2;
+    centerText(d.substring(0, mid).c_str(), 80, 1, GC9A01A_WHITE);
+    centerText(d.substring(mid + 1).c_str(), 98, 1, GC9A01A_WHITE);
+  } else {
+    centerText(d.c_str(), 90, 1, GC9A01A_WHITE);
+  }
   char buf[32];
   snprintf(buf, sizeof(buf), "Best %d", highscore[currentGame]);
-  centerText(buf, 125, 2, GC9A01A_YELLOW);
-  centerText("Press to start", 170, 1, GC9A01A_GREEN);
+  centerText(buf, 130, 2, GC9A01A_YELLOW);
+  centerText("Press to start", 175, 1, GC9A01A_GREEN);
 }
 
 void drawHUD(const char *title) {
@@ -377,7 +401,7 @@ void drawHUD(const char *title) {
     if (s.length() > 18) s = s.substring(0, 16) + "..";
     centerText(s.c_str(), 108, 1, GC9A01A_ORANGE);
   }
-  centerText("EncSW = menu", 200, 1, GC9A01A_DARKGREY);
+  centerText("Hold Btn = menu", 200, 1, GC9A01A_DARKGREY);
 }
 
 const int ORB_RINGS[3] = {0, 2, 4};
@@ -514,7 +538,14 @@ void obsessionUpdate(unsigned long now) {
     }
     displayDirty = true;
   }
-  drawHUD("OBSESSION");
+  // Always show live score + ring so a stale value cannot stick
+  if (displayDirty) drawHUD("OBSESSION");
+  else {
+    char buf[24];
+    snprintf(buf, sizeof(buf), "Score %d  R%d", score, obsRing + 1);
+    tft.fillRect(20, 58, 200, 16, GC9A01A_BLACK);
+    centerText(buf, 62, 1, GC9A01A_WHITE);
+  }
 }
 
 void radialReset() {
@@ -887,7 +918,7 @@ int pollEncoder(int samples) {
 
 void loop() {
   unsigned long now = millis();
-  if (currentGame != MENU && encoderButtonPressed(now)) {
+  if (currentGame != MENU && (buttonLongPressed(now) || encoderButtonPressed(now))) {
     returnToMenu();
     return;
   }
