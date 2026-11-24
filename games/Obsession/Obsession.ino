@@ -180,7 +180,7 @@ void drawHUD() {
   snprintf(buf, sizeof(buf), "Ring %d/8", currentRing + 1);
   centerText(buf, 110, 2, GC9A01A_GREEN);
   if (statusMsg.length() > 0) centerText(statusMsg.c_str(), 145, 1, GC9A01A_ORANGE);
-  centerText("EncSW = exit", 190, 1, GC9A01A_DARKGREY);
+  centerText("Hold Btn = exit", 190, 1, GC9A01A_DARKGREY);
 }
 
 void setup() {
@@ -210,7 +210,7 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
-  if (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500) {
+  if (buttonLongPressed(now) || (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500)) {
     lastEncSw = now;
     phase = INTRO;
     fullReset();
