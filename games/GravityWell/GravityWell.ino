@@ -1,129 +1,166 @@
 /**
- * Gravity Well - Standalone test
- * A particle starts on the outer ring. Timed button presses pull it inward.
- * Mistimed presses push it back. Encoder can slightly adjust timing window feel.
- *
- * Pins (see pins.h):
- *   TFT CS=5 DC=2 RST=4  MOSI=23 SCK=18
- *   WS2812=27  Button=32  Encoder=33/34  Buzzer=25
- *   OPL2 A0=14 LATCH=15 RESET=21 DATA=22 SHIFT=26
+ * GRAVITY — standalone
+ * Encoder adjusts the timing window. Button pulses.
  */
+#define GAME_TITLE "GRAVITY"
+#define GAME_HELP "Enc=window  Btn=pulse"
+#define PREF_NS "gravity"
+#define WIN_BLOCK 3
+const uint16_t WIN_NOTES[4] = {0x0C0, 0x100, 0x181, 0x1C0};
 
 #include <FastLED.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
+#include <Preferences.h>
+#include "opl2_optional.h"
 
-#define TFT_CS 5
-#define TFT_DC 2
-#define TFT_RST 4
-#define LED_PIN 27
+#define TFT_CS   5
+#define TFT_DC   2
+#define TFT_RST  4
+#define LED_PIN  27
 #define BUTTON_PIN 32
 #define ENCODER_CLK 33
-#define ENCODER_DT 34
-#define BUZZER_PIN 25
-#define USE_BUZZER 1
+#define ENCODER_DT  34
+#define ENCODER_SW  35
+#define BUZZER_PIN  25
+#define USE_BUZZER  1
 
 const int numLeds[] = {60, 48, 40, 32, 24, 16, 12, 8, 1};
 const int totalLeds = 241;
-const int RINGS = 9;
+const int NUM_RINGS = 9;
 
 CRGB leds[totalLeds];
 Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
+Preferences prefs;
 
-int currentRing = 0;
-int pos = 0;
-int score = 0;
-unsigned long lastPulse = 0;
-int windowMs = 280;
-bool btn = false;
-volatile int enc = 0, lastEnc = 0;
+enum Phase { INTRO, PLAY };
+Phase phase = INTRO;
+int score = 0, level = 1, lives = 3, best = 0;
+bool displayDirty = true;
+String statusMsg = "";
+unsigned long lastBtn = 0, lastEncSw = 0;
+int lastEncState = 0;
+const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
-void playTone(int freq, int ms) {
+void centerText(const char *str, int y, uint8_t size, uint16_t color) {
+  tft.setTextSize(size); tft.setTextColor(color);
+  int16_t x1, y1; uint16_t w, h;
+  tft.getTextBounds(str, 0, 0, &x1, &y1, &w, &h);
+  int x = (240 - w) / 2; if (x < 16) x = 16;
+  tft.setCursor(x, y); tft.print(str);
+}
+int ringOffset(int ring) { int off = 0; for (int i = 0; i < ring; i++) off += numLeds[i]; return off; }
+void setRingPixel(int ring, int index, CRGB color) {
+  if (ring < 0 || ring >= NUM_RINGS) return;
+  int n = numLeds[ring]; if (n <= 0) return;
+  index %= n; if (index < 0) index += n;
+  leds[ringOffset(ring) + index] = color;
+}
+int readEncoder() {
+  int clk = digitalRead(ENCODER_CLK), dt = digitalRead(ENCODER_DT);
+  int state = (clk << 1) | dt;
+  int delta = encTable[((lastEncState << 2) | state) & 0x0F];
+  lastEncState = state; return delta;
+}
+void opl2Tone(uint16_t fnum, uint8_t block, uint8_t vol) {
+  if (!opl2Present) return;
+  opl2Write(0x20, 0x21); opl2Write(0x23, 0x21);
+  opl2Write(0x40, vol); opl2Write(0x43, vol / 2);
+  opl2Write(0x60, 0xA4); opl2Write(0x63, 0xA4);
+  opl2Write(0x80, 0x44); opl2Write(0x83, 0x44);
+  opl2Write(0xA0, fnum & 0xFF);
+  opl2Write(0xB0, ((block & 7) << 2) | 0x20 | ((fnum >> 8) & 3));
+}
+void opl2ToneOff() { if (opl2Present) opl2Write(0xB0, 0x00); }
+void playSfx(int kind) {
+  if (opl2Present) { opl2Tone(kind == 0 ? 0x1A0 : 0x080, kind == 0 ? 5 : 2, 0x10); delay(kind ? 60 : 30); opl2ToneOff(); return; }
 #if USE_BUZZER
-  tone(BUZZER_PIN, freq, ms);
+  tone(BUZZER_PIN, kind == 0 ? 1200 : 200, 40);
 #endif
 }
-
-void IRAM_ATTR btnISR() { btn = true; }
-void IRAM_ATTR encISR() {
-  static int last = HIGH;
-  int c = digitalRead(ENCODER_CLK);
-  if (c != last && c == LOW)
-    enc += (digitalRead(ENCODER_DT) != c) ? 1 : -1;
-  last = c;
-}
-
-int offset(int r) {
-  int o = 0; for (int i = 0; i < r; i++) o += numLeds[i]; return o;
-}
-
-void setup() {
-  tft.begin(); tft.fillScreen(0); tft.setTextColor(0x07FF); tft.setTextSize(2);
-  tft.setCursor(30, 100); tft.print("GRAVITY WELL");
-  FastLED.addLeds<WS2812B, LED_PIN, GRB>(leds, totalLeds);
-  FastLED.setBrightness(70);
-  pinMode(BUTTON_PIN, INPUT_PULLUP);
-  pinMode(BUZZER_PIN, OUTPUT);
-  pinMode(ENCODER_CLK, INPUT_PULLUP); pinMode(ENCODER_DT, INPUT_PULLUP);
-  attachInterrupt(BUTTON_PIN, btnISR, FALLING);
-  attachInterrupt(ENCODER_CLK, encISR, CHANGE);
-  delay(600);
-  tft.fillScreen(0);
-  pos = random(numLeds[0]);
-}
-
-void loop() {
-  unsigned long now = millis();
-  if (enc != lastEnc) {
-    windowMs += (enc > lastEnc) ? 10 : -10;
-    windowMs = constrain(windowMs, 120, 500);
-    lastEnc = enc;
+void playWinMelody() {
+  for (int i = 0; i < 4; i++) {
+    if (opl2Present) { opl2Tone(WIN_NOTES[i], WIN_BLOCK + (i == 3), 0x08); delay(110); opl2ToneOff(); delay(20); }
+#if USE_BUZZER
+    else { tone(BUZZER_PIN, 600 + i * 140, 90); delay(120); }
+#endif
   }
+}
+void noteBest() { if (score > best) { best = score; prefs.putInt("best", best); statusMsg = "NEW BEST"; } }
+bool buttonPressed(unsigned long now, int debounce = 280) {
+  if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > (unsigned)debounce) { lastBtn = now; return true; }
+  return false;
+}
+void drawIntro() {
+  if (!displayDirty) return; displayDirty = false;
+  tft.fillScreen(GC9A01A_BLACK);
+  centerText(GAME_TITLE, 50, 2, GC9A01A_CYAN);
+  centerText(GAME_HELP, 95, 1, GC9A01A_WHITE);
+  char buf[24]; snprintf(buf, sizeof(buf), "Best %d", best);
+  centerText(buf, 125, 2, GC9A01A_YELLOW);
+  centerText("Press to start", 170, 1, GC9A01A_GREEN);
+}
+void drawHUD() {
+  if (!displayDirty) return; displayDirty = false;
+  tft.fillScreen(GC9A01A_BLACK);
+  centerText(GAME_TITLE, 28, 2, GC9A01A_CYAN);
+  char buf[32]; snprintf(buf, sizeof(buf), "Score %d", score);
+  centerText(buf, 62, 1, GC9A01A_WHITE);
+  snprintf(buf, sizeof(buf), "Best %d", best);
+  centerText(buf, 82, 1, GC9A01A_DARKGREY);
+  if (statusMsg.length() > 0) centerText(statusMsg.c_str(), 110, 1, GC9A01A_ORANGE);
+  centerText("EncSW = exit", 200, 1, GC9A01A_DARKGREY);
+}
 
-  // Orbit the particle
-  static unsigned long lastMove = 0;
-  if (now - lastMove > 40) {
-    lastMove = now;
-    pos = (pos + 1) % numLeds[currentRing];
+int gravRing = 0, gravPos = 0, windowMs = 260;
+unsigned long lastPulse = 0;
+
+void resetGame() {
+  gravRing = 0; gravPos = 0; score = 0; windowMs = 260; lastPulse = 0;
+  statusMsg = ""; displayDirty = true;
+}
+void playUpdate(unsigned long now) {
+  int delta = readEncoder();
+  if (delta != 0) windowMs = constrain(windowMs + delta * 10, 120, 500);
+  static unsigned long lastStep = 0;
+  if (now - lastStep > 40) {
+    lastStep = now;
+    gravPos++;
+    if (gravPos >= numLeds[gravRing]) gravPos = 0;
   }
-
   FastLED.clear();
-  // Draw all rings faintly
-  for (int r = 0; r < RINGS; r++)
-    for (int i = 0; i < numLeds[r]; i += 8)
-      leds[offset(r) + i] = CRGB(8, 8, 12);
-  // Particle
-  leds[offset(currentRing) + pos] = CRGB::White;
-  // Center target
-  leds[totalLeds - 1] = (currentRing >= RINGS - 2) ? CRGB::Yellow : CRGB::Blue;
+  setRingPixel(gravRing, gravPos, CRGB::White);
+  leds[totalLeds - 1] = (gravRing >= NUM_RINGS - 2) ? CRGB::Yellow : CRGB::Blue;
   FastLED.show();
-
-  if (btn) {
-    btn = false;
+  if (buttonPressed(now, 150)) {
     unsigned long dt = now - lastPulse;
     lastPulse = now;
-    // Good timing = within window of ideal cadence
     if (dt > 200 && dt < 200 + windowMs) {
-      if (currentRing < RINGS - 1) {
-        currentRing++;
-        pos = pos * numLeds[currentRing] / numLeds[currentRing - 1];
-      } else {
-        // captured!
-        score++;
-        tft.fillScreen(0); tft.setTextSize(3); tft.setTextColor(0xFFE0);
-        tft.setCursor(70, 110); tft.print("CAPTURE"); playTone(1500, 100);
-        delay(700);
-        currentRing = 0;
-        tft.fillScreen(0);
-      }
+      if (gravRing < NUM_RINGS - 1) { gravRing++; gravPos = 0; statusMsg = "IN"; playSfx(0); }
+      else { score++; statusMsg = "CAPTURE"; noteBest(); playWinMelody(); gravRing = 0; }
     } else {
-      // bad timing – push out
-      if (currentRing > 0) currentRing--;
-      tft.fillScreen(0); tft.setTextColor(0xF800); tft.setTextSize(2);
-      tft.setCursor(80, 110); tft.print("PUSH"); playTone(180, 50);
-      delay(300);
-      tft.fillScreen(0);
+      if (gravRing > 0) gravRing--;
+      statusMsg = "PUSH"; playSfx(1);
     }
+    displayDirty = true;
   }
-  delay(10);
+  drawHUD();
+}
+void setup() {
+  Serial.begin(115200); randomSeed(esp_random());
+  tft.begin(); tft.setRotation(0); tft.fillScreen(GC9A01A_BLACK);
+  centerText(GAME_TITLE, 100, 2, GC9A01A_CYAN);
+  FastLED.addLeds<WS2812B, LED_PIN, GRB>(leds, totalLeds);
+  FastLED.setBrightness(40); FastLED.clear(); FastLED.show();
+  pinMode(BUTTON_PIN, INPUT_PULLUP); pinMode(ENCODER_SW, INPUT);
+  pinMode(ENCODER_CLK, INPUT_PULLUP); pinMode(ENCODER_DT, INPUT); pinMode(BUZZER_PIN, OUTPUT);
+  lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
+  prefs.begin(PREF_NS, false); best = prefs.getInt("best", 0); opl2Init();
+  resetGame(); phase = INTRO; displayDirty = true;
+}
+void loop() {
+  unsigned long now = millis();
+  if (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500) { lastEncSw = now; phase = INTRO; resetGame(); displayDirty = true; return; }
+  if (phase == INTRO) { drawIntro(); if (buttonPressed(now, 300)) { resetGame(); phase = PLAY; displayDirty = true; } delay(8); return; }
+  playUpdate(now); delay(6);
 }

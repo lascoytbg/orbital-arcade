@@ -3,6 +3,9 @@
  * Loads VGM and IMF fully into RAM (avoids SD/SPI conflicts during play).
  * Button = next track. Encoder button = stop.
  *
+ * SD init uses a lower SPI speed and retries several times.
+ * If init fails, press the button to try again (no full reset needed).
+ *
  * NOTE: Encoder SW is on GPIO 35 (input-only, no internal pull-up).
  * Add a 10k external pull-up to 3.3V if the switch is unreliable.
  */
@@ -26,6 +29,10 @@
 #define ENCODER_SW   35
 #define BUZZER_PIN   25
 
+// Slower SPI for more reliable SD on shared bus / longer wires
+#define SD_SPI_HZ    1000000UL
+#define SD_RETRIES   6
+
 const int numLeds[] = {60, 48, 40, 32, 24, 16, 12, 8, 1};
 const int totalLeds = 241;
 const int NUM_RINGS = 9;
@@ -41,6 +48,7 @@ bool playing = false;
 int volume = 10;
 bool displayDirty = true;
 String statusMsg = "";
+bool sdOk = false;
 
 enum FileType { FT_NONE, FT_VGM, FT_IMF };
 FileType fileType = FT_NONE;
@@ -105,6 +113,23 @@ int readEncoder() {
 void deselectTFT() {
   digitalWrite(TFT_CS, HIGH);
   digitalWrite(SD_CS, HIGH);
+  delayMicroseconds(10);
+}
+
+bool initSd() {
+  deselectTFT();
+  for (int i = 0; i < SD_RETRIES; i++) {
+    if (SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
+      sdOk = true;
+      statusMsg = "SD OK";
+      return true;
+    }
+    delay(250);
+    deselectTFT();
+  }
+  sdOk = false;
+  statusMsg = "SD fail — reseat";
+  return false;
 }
 
 void opl2Silence() {
@@ -193,6 +218,13 @@ void drawUI() {
 
   tft.fillScreen(GC9A01A_BLACK);
   centerText("JUKEBOX", 30, 2, GC9A01A_CYAN);
+
+  if (!sdOk) {
+    centerText("SD fail", 100, 1, GC9A01A_RED);
+    centerText("Reseat card", 120, 1, GC9A01A_WHITE);
+    centerText("Btn = retry", 140, 1, GC9A01A_YELLOW);
+    return;
+  }
 
   if (trackCount == 0) {
     centerText("No tracks", 100, 1, GC9A01A_RED);
@@ -360,7 +392,7 @@ void processImf() {
 }
 
 void playCurrent() {
-  if (trackCount == 0) return;
+  if (!sdOk || trackCount == 0) return;
   if (currentTrack < 0) currentTrack = 0;
 
   stopPlayback();
@@ -395,6 +427,17 @@ void stopPlayback() {
   playing = false;
   freeVgm();
   opl2Silence();
+}
+
+void retrySd() {
+  statusMsg = "retrying SD";
+  displayDirty = true;
+  drawUI();
+  if (initSd()) {
+    scanTracks();
+    statusMsg = trackCount > 0 ? "SD OK" : "no tracks";
+  }
+  displayDirty = true;
 }
 
 void updateVisualizer() {
@@ -453,11 +496,12 @@ void setup() {
 
   lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
 
-  if (!SD.begin(SD_CS)) {
-    centerText("SD failed", 140, 1, GC9A01A_RED);
-    delay(2000);
-  } else {
+  if (initSd())
     scanTracks();
+  else {
+    centerText("SD failed", 140, 1, GC9A01A_RED);
+    centerText("Btn = retry", 160, 1, GC9A01A_YELLOW);
+    delay(1500);
   }
 
   opl2Init();
@@ -474,7 +518,9 @@ void loop() {
 
   if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > 500) {
     lastBtn = now;
-    if (trackCount > 0) {
+    if (!sdOk) {
+      retrySd();
+    } else if (trackCount > 0) {
       currentTrack = (currentTrack + 1) % trackCount;
       playCurrent();
     }

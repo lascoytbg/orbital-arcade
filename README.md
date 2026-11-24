@@ -12,6 +12,32 @@ ESP32 multi-mode arcade machine built around a **241-LED concentric WS2812 matri
 - Piezo buzzer / speaker
 - SD card reader (SPI, shared bus with TFT)
 
+
+## BOM (short)
+
+| Part | Qty | Notes | Where to buy |
+|------|-----|-------|--------------|
+| ESP32 DevKit V1 / NODEMCU-ESP32 (30-pin, WROOM-32) | 1 | Must be the 30-pin layout. GPIO 16 is not broken out. | [Amazon](https://www.amazon.com/s?k=NODEMCU+ESP32+DEVKIT1+30+pin) · [AliExpress](https://www.aliexpress.com/w/wholesale-esp32-devkit-v1-30-pin.html) |
+| WS2812B LED rings | 1 set | Nine concentric rings (60/48/40/32/24/16/12/8/1), 241 LEDs total. 5 V, data to GPIO 27. | [AliExpress](https://www.aliexpress.com/item/1005006533647337.html) |
+| 1.28" round TFT, 240×240, GC9A01, SPI | 1 | SPI only (SDA = MOSI, SCL = SCK). 3.3 V. | [Amazon](https://www.amazon.com/s?k=GC9A01+1.28+round+TFT) · [LaskaKit](https://www.laskakit.cz/en/1-28--240x240-tft-ips-kulaty-barevny-displej-gc9a01--spi/) |
+| Rotary encoder (KY-040 style) | 1 | CLK / DT / SW. DT and SW need 10k pull-ups to 3.3 V. | [Amazon](https://www.amazon.com/s?k=KY-040+rotary+encoder) |
+| Momentary push button | 1 | Play button, active low. | [Amazon](https://www.amazon.com/s?k=momentary+push+button+6mm) |
+| Piezo buzzer or small speaker | 1 | Fallback audio on GPIO 25. | [Amazon](https://www.amazon.com/s?k=piezo+buzzer+module) |
+| Micro SD SPI reader module | 1 | Shared SPI with the TFT. Prefer a module with its own 3.3 V regulator. | [Amazon](https://www.amazon.com/dp/B07BJ2P6X6) |
+| Micro SD card (FAT32, ≤32 GB) | 1 | For Jukebox `.VGM` / `.IMF` files. | any |
+| Cheerful Electronics OPL2 Audio Board (YM3812) | 1 | Optional. Shift-register interface. | [Tindie](https://www.tindie.com/products/cheerful/opl2-audio-board/) · [Lectronz](https://lectronz.com/products/opl2-audio-board) · [cheerful.nl](https://www.cheerful.nl/) |
+| 10k resistors | 2 | Pull-ups for encoder DT (GPIO 34) and SW (GPIO 35). | any |
+| USB-C battery charger (TP4056, with protection) | 1 | Charges the cells from USB-C. Use a board with DW01/8205 protection. | [Amazon](https://www.amazon.com/s?k=TP4056+USB-C+charger+protection) · [AliExpress](https://www.aliexpress.com/w/wholesale-tp4056-type-c.html) |
+| 18650 Li-ion cells | 2 | Matched cells, wired in parallel (1S2P). | [Amazon](https://www.amazon.com/s?k=18650+li-ion+battery) |
+| Dual 18650 holder, parallel | 1 | Two-slot holder with wires, parallel wiring. | [Amazon](https://www.amazon.com/s?k=18650+dual+holder+parallel) · [AliExpress](https://www.aliexpress.com/w/wholesale-18650-dual-holder-parallel.html) |
+| Small stereo 5 V amplifier | 1 | PAM8403 class-D, 2×3 W. Feeds the two speakers. | [Amazon](https://www.amazon.com/s?k=PAM8403+amplifier) · [AliExpress](https://www.aliexpress.com/w/wholesale-pam8403.html) |
+| 2" full-range speakers | 2 | Driven by the stereo amp. | [Amazon](https://www.amazon.com/s?k=2+inch+speaker+8+ohm) |
+| 50k potentiometer | 1 | Volume control, side mounted. | [Amazon](https://www.amazon.com/s?k=50k+potentiometer+knob) |
+| Small power switch | 1 | Side mounted main power switch. | [Amazon](https://www.amazon.com/s?k=mini+rocker+switch+SPST) |
+| 5 V supply, ≥2 A | 1 | LEDs need real current. USB alone is usually not enough. Boost the pack to 5 V if the charger only outputs cell voltage. | any |
+
+Prices and stock change. Search links stay valid longer than product pages.
+
 ## Display note (important)
 The **GC9A01 is SPI-only**. It does not support I2C.
 
@@ -32,8 +58,8 @@ Many modules label the SPI pins as **SDA** and **SCL**, which makes them look li
 | WS2812 data | 27 | |
 | Play button | 32 | Active low, INPUT_PULLUP |
 | Encoder CLK | 33 | |
-| Encoder DT | 34 | |
-| Encoder SW | 35 | |
+| Encoder DT | 34 | Input-only, needs external 10k pull-up |
+| Encoder SW | 35 | Input-only, needs external 10k pull-up |
 | Buzzer | 25 | |
 | OPL2 A0 | 14 | Cheerful board (GPIO 16 not broken out) |
 | OPL2 LATCH | 15 | Cheerful board |
@@ -84,27 +110,34 @@ Both devices share MOSI (23) and SCK (18). Only CS lines differ.
 ## Sketches
 Each sketch lives in its own folder:
 
+### Combined
+- **Arcade** (`games/Arcade/`) — all playable games in one sketch with a rotary-encoder menu. Encoder scrolls, button launches, encoder button returns to the menu. Jukebox is excluded for now.
+
 ### Games
-- `games/HardwareTest/HardwareTest.ino`
-- `games/RadialSync/RadialSync.ino`
-- `games/SequenceEcho/SequenceEcho.ino`
-- `games/OrbitDefender/OrbitDefender.ino`
-- `games/PhaseLock/PhaseLock.ino`
-- `games/ColorMemory/ColorMemory.ino`
-- `games/GravityWell/GravityWell.ino`
-- `games/Jukebox/Jukebox.ino` — plays .VGM/.DRO/.IMF from SD; button = next track; rings visualize
+- **HardwareTest** (`games/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
+- **EncoderTest** (`games/EncoderTest/`) — shows the encoder count and raw CLK / DT / SW levels. Use this to check the encoder and the GPIO 34/35 pull-ups.
+- **Orbital** (`games/Orbital/`) — classic timing game on the 60/40/24 rings. A cursor spins; press the button when it lands on the target. Encoder reverses direction.
+- **Obsession** (`games/Obsession/`) — timing game on every ring except the center. A colored comet spins; press when it hits the random planet. The planet takes your color. Reach the center to finish. Same scoring as Orbital. Comet color changes each new game. OPL2 sound effects.
+- **RadialSync** (`games/RadialSync/`) — several rings move at once. Press when most of them are aligned on their targets. Encoder reverses one ring.
+- **SequenceEcho** (`games/SequenceEcho/`) — watch a sequence of rings light up, then reproduce it by selecting the matching ring with the encoder and confirming with the button.
+- **OrbitDefender** (`games/OrbitDefender/`) — threats drift inward from the outer rings. Aim a cursor with the encoder and fire with the button before they reach the center.
+- **PhaseLock** (`games/PhaseLock/`) — rings spin at different speeds. Press when their relative phases line up. Encoder tweaks one ring’s speed.
+- **ColorMemory** (`games/ColorMemory/`) — rings flash a color pattern. Remember the special ring, then select it with the encoder and confirm with the button.
+- **GravityWell** (`games/GravityWell/`) — a particle orbits the outer ring. Timed button presses pull it inward; mistimed presses push it back. Encoder adjusts the timing window.
+- **Jukebox** (`games/Jukebox/`) — plays `.VGM` / `.DRO` / `.IMF` files from the SD card. Button advances the track; rings visualize the music.
 
 ### Generated music (from Interfacing YMF chat)
-- `games/CatchyArcade/CatchyArcade.ino` — catchy arcade loop
-- `games/ClassicArcade/ClassicArcade.ino` — classic arcade with drums style
-- `games/SciFiLead/SciFiLead.ino` — sci-fi strong lead
-- `games/BossBattle/BossBattle.ino` — boss battle theme
+- **CatchyArcade** (`games/CatchyArcade/`) — short looping arcade theme.
+- **ClassicArcade** (`games/ClassicArcade/`) — classic arcade style with a drums-like feel.
+- **SciFiLead** (`games/SciFiLead/`) — sci-fi lead melody.
+- **BossBattle** (`games/BossBattle/`) — heavier boss-battle theme.
 
 Shared pin definitions are in `pins.h`.
 
 ## LED matrix
 Outer → center: **60, 48, 40, 32, 24, 16, 12, 8, 1** (total 241).  
-Classic Orbital timing mode is locked to the **60 / 40 / 24** rings.
+Classic Orbital timing mode is locked to the **60 / 40 / 24** rings.  
+Obsession uses every ring except the single center LED.
 
 ## Libraries
 - FastLED
@@ -113,4 +146,4 @@ Classic Orbital timing mode is locked to the **60 / 40 / 24** rings.
 - ArduinoOPL2 (optional)
 
 ## Status
-Standalone game sketches are playable for mechanic testing.
+Standalone game sketches are playable for mechanic testing. The combined Arcade sketch is ready for multi-game testing.
