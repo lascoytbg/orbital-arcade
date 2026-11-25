@@ -15,8 +15,8 @@
 #define TFT_RST  4
 #define LED_PIN  27
 #define BUTTON_PIN 32
-#define ENCODER_CLK 33
-#define ENCODER_DT  34
+#define ENCODER_CLK 34
+#define ENCODER_DT  33
 #define ENCODER_SW  35
 #define BUZZER_PIN  25
 #define USE_BUZZER  1
@@ -237,7 +237,7 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
-  if (buttonLongPressed(now)) {
+  if (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500) {
     lastEncSw = now;
     phase = INTRO;
     fullReset();
