@@ -177,8 +177,16 @@ bool buttonPressed(unsigned long now, int debounce = 280) {
 
 // Returns true once when the play button has been held > 3 s.
 bool buttonLongPressed(unsigned long now) {
-  bool down = (digitalRead(BUTTON_PIN) == LOW);
+  // Require a continuous, multi-sample LOW for > 3 s.
+  // A single noise spike cannot start or complete the timer.
+  int low = 0;
+  for (int i = 0; i < 5; i++) {
+    if (digitalRead(BUTTON_PIN) == LOW) low++;
+    delayMicroseconds(200);
+  }
+  bool down = (low >= 4);
   if (down && !btnWasDown) btnDownSince = now;
+  if (!down) btnDownSince = now;   // release resets the timer
   btnWasDown = down;
   if (down && now - btnDownSince > 3000) {
     btnDownSince = now;
