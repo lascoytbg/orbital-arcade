@@ -184,7 +184,7 @@ void setup() {
 }
 void loop() {
   unsigned long now = millis();
-  if (buttonLongPressed(now) || (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500)) { lastEncSw = now; phase = INTRO; resetGame(); displayDirty = true; return; }
+  if (buttonLongPressed(now)) { lastEncSw = now; phase = INTRO; resetGame(); displayDirty = true; return; }
   if (phase == INTRO) { drawIntro(); if (buttonPressed(now, 300)) { resetGame(); phase = PLAY; displayDirty = true; } delay(8); return; }
   playUpdate(now); delay(6);
 }
