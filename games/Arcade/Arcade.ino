@@ -137,13 +137,33 @@ void setRingPixel(int ring, int index, CRGB color) {
   leds[ringOffset(ring) + index] = color;
 }
 
+// Robust encoder: sample 6 times, require a stable Gray-code
+// transition, and ignore anything that is not a clean step.
+// GPIO 34 is input-only and has no internal pull-up, so it is noisy.
 int readEncoder() {
-  int clk = digitalRead(ENCODER_CLK);
-  int dt  = digitalRead(ENCODER_DT);
-  int state = (clk << 1) | dt;
-  int idx = (lastEncState << 2) | state;
+  static int stableState = 0;
+  static unsigned long lastStep = 0;
+  int votes[4] = {0};
+  for (int i = 0; i < 6; i++) {
+    int clk = digitalRead(ENCODER_CLK);
+    int dt  = digitalRead(ENCODER_DT);
+    int st = (clk << 1) | dt;
+    if (st >= 0 && st < 4) votes[st]++;
+    delayMicroseconds(80);
+  }
+  int state = 0;
+  for (int i = 1; i < 4; i++) if (votes[i] > votes[state]) state = i;
+  if (votes[state] < 4) return 0;          // not stable enough
+  if (state == stableState) return 0;
+  unsigned long now = millis();
+  if (now - lastStep < 12) {               // debounce window
+    stableState = state;
+    return 0;
+  }
+  int idx = (stableState << 2) | state;
   int delta = encTable[idx & 0x0F];
-  lastEncState = state;
+  stableState = state;
+  if (delta != 0) lastStep = now;
   return delta;
 }
 
