@@ -58,10 +58,26 @@ void setRingPixel(int ring, int index, CRGB color) {
   leds[ringOffset(ring) + index] = color;
 }
 int readEncoder() {
-  int clk = digitalRead(ENCODER_CLK), dt = digitalRead(ENCODER_DT);
-  int state = (clk << 1) | dt;
-  int delta = encTable[((lastEncState << 2) | state) & 0x0F];
-  lastEncState = state;
+  static int stableState = 0;
+  static unsigned long lastStep = 0;
+  int votes[4] = {0};
+  for (int i = 0; i < 6; i++) {
+    int clk = digitalRead(ENCODER_CLK);
+    int dt  = digitalRead(ENCODER_DT);
+    int st = (clk << 1) | dt;
+    if (st >= 0 && st < 4) votes[st]++;
+    delayMicroseconds(80);
+  }
+  int state = 0;
+  for (int i = 1; i < 4; i++) if (votes[i] > votes[state]) state = i;
+  if (votes[state] < 4) return 0;
+  if (state == stableState) return 0;
+  unsigned long now = millis();
+  if (now - lastStep < 12) { stableState = state; return 0; }
+  int idx = (stableState << 2) | state;
+  int delta = encTable[idx & 0x0F];
+  stableState = state;
+  if (delta != 0) lastStep = now;
   return delta;
 }
 void opl2Tone(uint16_t fnum, uint8_t block, uint8_t vol) {
