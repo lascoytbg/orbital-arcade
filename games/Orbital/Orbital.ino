@@ -81,6 +81,28 @@ int readEncoder() {
   static int stableState = 0;
   static unsigned long lastStep = 0;
   int votes[4] = {0};
+  for (int i = 0; i < 10; i++) {
+    int clk = digitalRead(ENCODER_CLK);
+    int dt  = digitalRead(ENCODER_DT);
+    int st = (clk << 1) | dt;
+    if (st >= 0 && st < 4) votes[st]++;
+    delayMicroseconds(120);
+  }
+  int state = 0;
+  for (int i = 1; i < 4; i++) if (votes[i] > votes[state]) state = i;
+  if (votes[state] < 7) return 0;          // not stable enough
+  if (state == stableState) return 0;
+  unsigned long now = millis();
+  if (now - lastStep < 25) {               // debounce window
+    stableState = state;
+    return 0;
+  }
+  int idx = (stableState << 2) | state;
+  int delta = encTable[idx & 0x0F];
+  stableState = state;
+  if (delta != 0) lastStep = now;
+  return delta;
+};
   for (int i = 0; i < 6; i++) {
     int clk = digitalRead(ENCODER_CLK);
     int dt  = digitalRead(ENCODER_DT);
