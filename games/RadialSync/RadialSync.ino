@@ -110,8 +110,11 @@ bool buttonPressed(unsigned long now, int debounce = 280) {
   return false;
 }
 bool buttonLongPressed(unsigned long now) {
-  bool down = (digitalRead(BUTTON_PIN) == LOW);
+  int low = 0;
+  for (int i = 0; i < 5; i++) { if (digitalRead(BUTTON_PIN) == LOW) low++; delayMicroseconds(200); }
+  bool down = (low >= 4);
   if (down && !btnWasDown) btnDownSince = now;
+  if (!down) btnDownSince = now;
   btnWasDown = down;
   if (down && now - btnDownSince > 3000) { btnDownSince = now; return true; }
   return false;
