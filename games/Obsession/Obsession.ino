@@ -224,7 +224,7 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
-  if (buttonLongPressed(now) || (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500)) {
+  if (buttonLongPressed(now)) {
     lastEncSw = now;
     phase = INTRO;
     fullReset();
