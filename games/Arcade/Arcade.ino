@@ -940,7 +940,10 @@ int pollEncoder(int samples) {
 
 void loop() {
   unsigned long now = millis();
-  if (currentGame != MENU && (buttonLongPressed(now) || encoderButtonPressed(now))) {
+  // Exit only on a long press of the play button.
+  // GPIO 35 (encoder switch) is floating and noise from
+  // turning the encoder was exiting the game.
+  if (currentGame != MENU && buttonLongPressed(now)) {
     returnToMenu();
     return;
   }
