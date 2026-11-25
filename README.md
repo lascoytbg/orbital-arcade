@@ -57,8 +57,8 @@ Many modules label the SPI pins as **SDA** and **SCL**, which makes them look li
 | SD CS | 13 | |
 | WS2812 data | 27 | |
 | Play button | 32 | Active low, INPUT_PULLUP |
-| Encoder CLK | 33 | |
-| Encoder DT | 34 | Input-only, needs external 10k pull-up |
+| Encoder CLK | 34 | Input-only, needs external pull-up |
+| Encoder DT | 33 | |
 | Encoder SW | 35 | Input-only, needs external 10k pull-up |
 | Buzzer | 25 | |
 | OPL2 A0 | 14 | Cheerful board (GPIO 16 not broken out) |
@@ -133,6 +133,18 @@ Each sketch lives in its own folder:
 - **BossBattle** (`games/BossBattle/`) — heavier boss-battle theme.
 
 Shared pin definitions are in `pins.h`.
+
+
+### Encoder debounce (recommended)
+
+GPIO 34 and 35 are input-only and have no internal pull-ups. For reliable CLK / DT / SW:
+
+- 10 kΩ pull-up to 3.3 V on each of A, B, and SW
+- 10 kΩ series resistor on each line
+- 1N4148 diode across each series resistor (cathode toward the encoder)
+- 10 nF capacitor to GND on the MCU side of each line
+
+This matches the classic RC + diode encoder filter.
 
 ## LED matrix
 Outer → center: **60, 48, 40, 32, 24, 16, 12, 8, 1** (total 241).  
