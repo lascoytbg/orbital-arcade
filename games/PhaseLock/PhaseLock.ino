@@ -3,7 +3,7 @@
  * Encoder tweaks one ring's speed. Button locks.
  */
 #define GAME_TITLE "PHASE"
-#define GAME_HELP "Enc=speed  Btn=lock"
+#define GAME_HELP "Lock the phases"
 #define PREF_NS "phase"
 #define WIN_BLOCK 4
 const uint16_t WIN_NOTES[4] = {0x16B, 0x1A0, 0x16B, 0x1C0};
@@ -91,6 +91,13 @@ bool buttonPressed(unsigned long now, int debounce = 280) {
   if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > (unsigned)debounce) { lastBtn = now; return true; }
   return false;
 }
+bool buttonLongPressed(unsigned long now) {
+  bool down = (digitalRead(BUTTON_PIN) == LOW);
+  if (down && !btnWasDown) btnDownSince = now;
+  btnWasDown = down;
+  if (down && now - btnDownSince > 3000) { btnDownSince = now; return true; }
+  return false;
+}
 void drawIntro() {
   if (!displayDirty) return; displayDirty = false;
   tft.fillScreen(GC9A01A_BLACK);
@@ -109,7 +116,7 @@ void drawHUD() {
   snprintf(buf, sizeof(buf), "Best %d", best);
   centerText(buf, 82, 1, GC9A01A_DARKGREY);
   if (statusMsg.length() > 0) centerText(statusMsg.c_str(), 110, 1, GC9A01A_ORANGE);
-  centerText("EncSW = exit", 200, 1, GC9A01A_DARKGREY);
+  centerText("Hold Btn = exit", 200, 1, GC9A01A_DARKGREY);
 }
 
 float phasev[5] = {0};
@@ -161,7 +168,7 @@ void setup() {
 }
 void loop() {
   unsigned long now = millis();
-  if (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500) { lastEncSw = now; phase = INTRO; resetGame(); displayDirty = true; return; }
+  if (buttonLongPressed(now) || (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500)) { lastEncSw = now; phase = INTRO; resetGame(); displayDirty = true; return; }
   if (phase == INTRO) { drawIntro(); if (buttonPressed(now, 300)) { resetGame(); phase = PLAY; displayDirty = true; } delay(8); return; }
   playUpdate(now); delay(6);
 }
