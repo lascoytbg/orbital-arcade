@@ -3,7 +3,7 @@
  * Encoder reverses direction. Button hits. Encoder switch exits.
  */
 #define GAME_TITLE "ORBITAL"
-#define GAME_HELP "Enc=dir  Btn=hit"
+#define GAME_HELP "Time the hit on each ring"
 #define PREF_NS "orbital"
 #define WIN_BLOCK 4
 const uint16_t WIN_NOTES[4] = {0x16B, 0x181, 0x1A0, 0x1C0};
@@ -45,6 +45,8 @@ String statusMsg = "";
 
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
+unsigned long btnDownSince = 0;
+bool btnWasDown = false;
 int lastEncState = 0;
 const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
@@ -140,6 +142,13 @@ bool buttonPressed(unsigned long now, int debounce = 280) {
   }
   return false;
 }
+bool buttonLongPressed(unsigned long now) {
+  bool down = (digitalRead(BUTTON_PIN) == LOW);
+  if (down && !btnWasDown) btnDownSince = now;
+  btnWasDown = down;
+  if (down && now - btnDownSince > 3000) { btnDownSince = now; return true; }
+  return false;
+}
 
 void drawIntro() {
   if (!displayDirty) return;
@@ -168,7 +177,7 @@ void drawHUD() {
     if (s.length() > 18) s = s.substring(0, 16) + "..";
     centerText(s.c_str(), 110, 1, GC9A01A_ORANGE);
   }
-  centerText("EncSW = exit", 200, 1, GC9A01A_DARKGREY);
+  centerText("Hold Btn = exit", 200, 1, GC9A01A_DARKGREY);
 }
 
 const int ORB_RINGS[3] = {0, 2, 4};
@@ -267,7 +276,7 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
-  if (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500) {
+  if (buttonLongPressed(now) || (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500)) {
     lastEncSw = now;
     phase = INTRO;
     resetGame();
