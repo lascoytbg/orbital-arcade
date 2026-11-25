@@ -49,6 +49,8 @@ bool displayDirty = true;
 String statusMsg = "";
 
 unsigned long lastBtn = 0;
+unsigned long btnDownSince = 0;
+bool btnWasDown = false;
 unsigned long lastEncSw = 0;
 int lastEncState = 0;
 const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
@@ -197,6 +199,17 @@ void drawHUD() {
   centerText("Hold Btn = exit", 190, 1, GC9A01A_DARKGREY);
 }
 
+
+bool buttonLongPressed(unsigned long now) {
+  int low = 0;
+  for (int i = 0; i < 5; i++) { if (digitalRead(BUTTON_PIN) == LOW) low++; delayMicroseconds(200); }
+  bool down = (low >= 4);
+  if (down && !btnWasDown) btnDownSince = now;
+  if (!down) btnDownSince = now;
+  btnWasDown = down;
+  if (down && now - btnDownSince > 3000) { btnDownSince = now; return true; }
+  return false;
+}
 void setup() {
   Serial.begin(115200);
   randomSeed(esp_random());
