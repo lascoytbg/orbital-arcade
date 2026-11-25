@@ -19,8 +19,8 @@ const uint16_t WIN_NOTES[4] = {0x1A0, 0x1A0, 0x1C0, 0x200};
 #define TFT_RST  4
 #define LED_PIN  27
 #define BUTTON_PIN 32
-#define ENCODER_CLK 33
-#define ENCODER_DT  34
+#define ENCODER_CLK 34
+#define ENCODER_DT  33
 #define ENCODER_SW  35
 #define BUZZER_PIN  25
 #define USE_BUZZER  1
@@ -137,7 +137,7 @@ void drawHUD() {
   snprintf(buf, sizeof(buf), "Best %d", best);
   centerText(buf, 82, 1, GC9A01A_DARKGREY);
   if (statusMsg.length() > 0) centerText(statusMsg.c_str(), 110, 1, GC9A01A_ORANGE);
-  centerText("Hold Btn = exit", 200, 1, GC9A01A_DARKGREY);
+  centerText("EncSW = exit", 180, 1, GC9A01A_DARKGREY);
 }
 
 int pos[4], target[4], dirv[4];
@@ -187,7 +187,7 @@ void setup() {
 }
 void loop() {
   unsigned long now = millis();
-  if (buttonLongPressed(now)) { lastEncSw = now; phase = INTRO; resetGame(); displayDirty = true; return; }
+  if (digitalRead(ENCODER_SW) == LOW && now - lastEncSw > 500) { lastEncSw = now; phase = INTRO; resetGame(); displayDirty = true; return; }
   if (phase == INTRO) { drawIntro(); if (buttonPressed(now, 300)) { resetGame(); phase = PLAY; displayDirty = true; } delay(8); return; }
   playUpdate(now); delay(6);
 }
