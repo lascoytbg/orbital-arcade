@@ -250,6 +250,7 @@ void attractPulse(unsigned long now) {
 }
 
 void attractUpdate(unsigned long now) {
+  FastLED.setBrightness(14);
   if (now - attractStart > ATTRACT_MS) {
     attractStart = now;
     attractScene = (attractScene + 1) % 4;
@@ -856,6 +857,7 @@ void gravityUpdate(unsigned long now) {
 void launchGame(Game g) {
   currentGame = g;
   phase = INTRO;
+  FastLED.setBrightness(40);
   FastLED.clear();
   FastLED.show();
   switch (g) {
