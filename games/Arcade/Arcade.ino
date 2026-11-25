@@ -21,8 +21,8 @@
 #define TFT_RST  4
 #define LED_PIN  27
 #define BUTTON_PIN 32
-#define ENCODER_CLK 33
-#define ENCODER_DT  34
+#define ENCODER_CLK 34
+#define ENCODER_DT  33
 #define ENCODER_SW  35
 #define BUZZER_PIN  25
 #define USE_BUZZER  1
@@ -430,7 +430,7 @@ void drawHUD(const char *title) {
     if (s.length() > 18) s = s.substring(0, 16) + "..";
     centerText(s.c_str(), 108, 1, GC9A01A_ORANGE);
   }
-  centerText("Hold Btn = menu", 200, 1, GC9A01A_DARKGREY);
+  centerText("EncSW = menu", 180, 1, GC9A01A_DARKGREY);
 }
 
 const int ORB_RINGS[3] = {0, 2, 4};
@@ -948,10 +948,7 @@ int pollEncoder(int samples) {
 
 void loop() {
   unsigned long now = millis();
-  // Exit only on a long press of the play button.
-  // GPIO 35 (encoder switch) is floating and noise from
-  // turning the encoder was exiting the game.
-  if (currentGame != MENU && buttonLongPressed(now)) {
+  if (currentGame != MENU && encoderButtonPressed(now)) {
     returnToMenu();
     return;
   }
