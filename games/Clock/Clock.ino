@@ -271,7 +271,7 @@ void drawClock(int h, int m, int s) {
   int hourPos = (mapToRing(hourVal, 3) + 1) % numLeds[3];
   CRGB hourCol = CHSV(20 + baseHue, 255, 220);
   for (int i = 0; i <= hourPos && hourPos > 0; i++) {
-    uint8_t sc = 255 - (i * 90) / hourPos;   // 255 at 12, ~165 at tip
+    uint8_t sc = 165 + (i * 90) / hourPos;   // ~165 at 12, 255 at tip
     setRingPixel(3, i, hourCol.nscale8(sc));
   }
 
@@ -279,7 +279,7 @@ void drawClock(int h, int m, int s) {
   int minPos = mapToRing(m, 2);
   CRGB minCol = CHSV(160 + baseHue, 255, 230);
   for (int i = 0; i <= minPos && minPos > 0; i++) {
-    uint8_t sc = 255 - (i * 90) / minPos;
+    uint8_t sc = 165 + (i * 90) / minPos;
     setRingPixel(2, i, minCol.nscale8(sc));
   }
   setRingPixel(0, mapToRing(s, 0), CHSV(0 + baseHue, 255, 255));
