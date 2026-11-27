@@ -114,6 +114,7 @@ Each sketch lives in its own folder:
 - **Arcade** (`games/Arcade/`) — all playable games in one sketch with a rotary-encoder menu. Encoder scrolls, button launches, encoder button returns to the menu. Jukebox is excluded for now.
 
 ### Games
+- **Clock** (`games/Clock/`) — analog clock on the rings (hour/minute/second in different colors). Time from NTP over WiFi. Set `WIFI_SSID` / `WIFI_PASS` and the timezone before upload.
 - **HardwareTest** (`games/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
 - **EncoderTest** (`games/EncoderTest/`) — shows the encoder count and raw CLK / DT / SW levels. Use this to check the encoder and the GPIO 34/35 pull-ups.
 - **Orbital** (`games/Orbital/`) — classic timing game on the 60/40/24 rings. A cursor spins; press the button when it lands on the target. Encoder reverses direction.
