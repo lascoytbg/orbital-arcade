@@ -266,17 +266,16 @@ void drawClock(int h, int m, int s) {
       setRingPixel(1, p1, tick.nscale8(50));
     }
   }
-  // Hours: solid fill on ring 3 from 12 up to current
+  // Hours: single dot on ring 3
   int hourVal = (h % 12) * 5 + m / 12;
   int hourPos = mapToRing(hourVal, 3);
-  if (hourPos < 0) hourPos = 0;
-  CRGB hourCol = CHSV(20 + baseHue, 255, 220);
-  for (int i = 0; i <= hourPos; i++) setRingPixel(3, i, hourCol);
+  setRingPixel(3, hourPos, CHSV(20 + baseHue, 255, 220));
 
-  // Minutes: solid fill on ring 2 from 12 up to current, empty at 0
+  // Minutes: fill at half brightness, current dot full bright
   int minPos = mapToRing(m, 2);
   CRGB minCol = CHSV(160 + baseHue, 255, 230);
-  for (int i = 0; i <= minPos && minPos > 0; i++) setRingPixel(2, i, minCol);
+  for (int i = 0; i < minPos; i++) setRingPixel(2, i, minCol.nscale8(128));
+  setRingPixel(2, minPos, minCol);
   setRingPixel(0, mapToRing(s, 0), CHSV(0 + baseHue, 255, 255));
   leds[totalLeds - 1] = CHSV(128 + baseHue, 80, 40);
   FastLED.show();
