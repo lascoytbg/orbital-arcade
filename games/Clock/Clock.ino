@@ -124,10 +124,9 @@ void drawClock(int h, int m, int s) {
 
   // Hour ticks on outer ring, and 50% on ring 1
   for (int i = 0; i < 12; i++) {
-    int v = i * 5;
-    int p0 = mapToRing(v, 0);
-    int p1 = mapToRing(v, 1);
-    CRGB tick = CHSV(baseHue, 40, (i == 0) ? 50 : 28);
+    int p0 = (i * 5) % 60;                 // exact on 60-LED outer ring
+    int p1 = (i * numLeds[1]) / 12;        // same angle on ring 1
+    CRGB tick = CHSV(baseHue, 30, (i == 0) ? 180 : 120);
     setRingPixel(0, p0, tick);
     setRingPixel(1, p1, tick.nscale8(128));
   }
