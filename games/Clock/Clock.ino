@@ -99,16 +99,6 @@ int ledAtAngle(int ring, float angle) {
   return idx;
 }
 
-int ledAtAngle(int ring, float angle) {
-  int n = numLeds[ring];
-  if (n <= 0) return 0;
-  while (angle < 0) angle += 1.0f;
-  while (angle >= 1.0f) angle -= 1.0f;
-  int idx = (int)(angle * n + 0.5f);
-  if (idx >= n) idx = 0;
-  return idx;
-}
-
 // Draw a hand from the center out to outerLimit.
 // Rings are numbered 0 = outermost. Center is ring 7.
 // outerLimit 0 = full length (seconds), 2 = minutes, 3 = hours.
