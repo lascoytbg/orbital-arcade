@@ -130,22 +130,22 @@ void drawClock(int h, int m, int s) {
   for (int i = 0; i < 12; i++) {
     int p0 = (i * 5) % 60;                 // exact on 60-LED outer ring
     int p1 = (i * numLeds[1]) / 12;        // same angle on ring 1
-    CRGB tick = CHSV(baseHue, 200, (i == 0) ? 200 : 140);
+    CRGB tick = (i == 0) ? CRGB(0, 220, 255) : CRGB(0, 140, 180);
     setRingPixel(0, p0, tick);
     setRingPixel(1, p1, tick.nscale8(50));
   }
 
   // Hours on ring 3
   int hourVal = (h % 12) * 5 + m / 12;
-  setRingPixel(3, mapToRing(hourVal, 3), CHSV(baseHue, 255, 220));
+  setRingPixel(3, mapToRing(hourVal, 3), CRGB(255, 120, 20));
 
   // Minutes on ring 2
-  setRingPixel(2, mapToRing(m, 2), CHSV(baseHue + 85, 255, 240));
+  setRingPixel(2, mapToRing(m, 2), CRGB(20, 60, 255));
 
   // Seconds on outer ring
-  setRingPixel(0, mapToRing(s, 0), CHSV(baseHue + 80, 255, 255));
+  setRingPixel(0, mapToRing(s, 0), CRGB(255, 15, 15));
 
-  leds[totalLeds - 1] = CHSV(baseHue, 80, 40);
+  leds[totalLeds - 1] = CRGB(0, 40, 50);
   FastLED.show();
 }
 
