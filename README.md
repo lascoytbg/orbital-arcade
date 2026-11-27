@@ -123,7 +123,8 @@ Each sketch lives in its own folder:
   - Encoder shifts the hue of all elements together
   - Play button cycles 5 brightness levels (10 / 25 / 40 / 70 / 110)
   - Date on the TFT as DD/MM/YYYY
-  - If WiFi is not set or fails, or you hold the play button for 3 s, the board opens hotspot **Orbital-Clock** (open). Connect and open http://192.168.4.1 to set SSID, password, timezone, and the alarm.
+  - Settings page stays up on the home WiFi. The local IP is shown on the round display (and briefly after connect). Open http://<that-ip> to change WiFi, timezone, and the alarm.
+  - If WiFi is not set or fails, or you hold the play button for 3 s, the board opens hotspot **Orbital-Clock** (open) at http://192.168.4.1.
   - Alarm: set hour/minute, on/off, and a tone (gong, short chime, ring, beep, siren). Shown under the date. Press the play button to stop it.
 - **HardwareTest** (`games/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
 - **EncoderTest** (`games/EncoderTest/`) — shows the encoder count and raw CLK / DT / SW levels. Use this to check the encoder and the GPIO 34/35 pull-ups.
