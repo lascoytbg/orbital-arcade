@@ -40,7 +40,7 @@ const int NUM_RINGS = 9;
 CRGB leds[totalLeds];
 Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
 
-uint8_t baseHue = 160;
+uint8_t baseHue = 0;
 const uint8_t brightLevels[] = {10, 25, 40, 70, 110};
 int brightIdx = 2;
 unsigned long lastBtn = 0;
@@ -130,22 +130,22 @@ void drawClock(int h, int m, int s) {
   for (int i = 0; i < 12; i++) {
     int p0 = (i * 5) % 60;                 // exact on 60-LED outer ring
     int p1 = (i * numLeds[1]) / 12;        // same angle on ring 1
-    CRGB tick = (i == 0) ? CRGB(0, 220, 255) : CRGB(0, 140, 180);
+    CRGB tick = CHSV(128 + baseHue, 255, (i == 0) ? 200 : 140);
     setRingPixel(0, p0, tick);
     setRingPixel(1, p1, tick.nscale8(50));
   }
 
   // Hours on ring 3
   int hourVal = (h % 12) * 5 + m / 12;
-  setRingPixel(3, mapToRing(hourVal, 3), CRGB(255, 120, 20));
+  setRingPixel(3, mapToRing(hourVal, 3), CHSV(20 + baseHue, 255, 220));
 
   // Minutes on ring 2
-  setRingPixel(2, mapToRing(m, 2), CRGB(20, 60, 255));
+  setRingPixel(2, mapToRing(m, 2), CHSV(160 + baseHue, 255, 230));
 
   // Seconds on outer ring
-  setRingPixel(0, mapToRing(s, 0), CRGB(255, 15, 15));
+  setRingPixel(0, mapToRing(s, 0), CHSV(0 + baseHue, 255, 255));
 
-  leds[totalLeds - 1] = CRGB(0, 40, 50);
+  leds[totalLeds - 1] = CHSV(128 + baseHue, 80, 40);
   FastLED.show();
 }
 
