@@ -218,9 +218,14 @@ bool connectWiFi() {
     return false;
   }
   centerText("WiFi OK", 150, 1, GC9A01A_GREEN);
+  localIP = WiFi.localIP().toString();
+  centerText(localIP.c_str(), 175, 1, GC9A01A_YELLOW);
   configTime(0, 0, NTP_SERVER);
   setenv("TZ", tzString.c_str(), 1);
   tzset();
+  server.on("/", handleRoot);
+  server.on("/save", HTTP_POST, handleSave);
+  server.begin();
   return true;
 }
 
@@ -259,16 +264,18 @@ void drawTime(int h, int m, int day, int mon, int year) {
   snprintf(buf, sizeof(buf), "%02d/%02d/%04d", day, mon, year);
   centerText(buf, 125, 2, GC9A01A_CYAN);
   if (alarmRinging) {
-    centerText("ALARM", 165, 2, GC9A01A_RED);
+    centerText("ALARM", 155, 2, GC9A01A_RED);
   } else if (alarmOn) {
     snprintf(buf, sizeof(buf), "Alarm %02d:%02d", alarmH, alarmM);
-    centerText(buf, 165, 1, GC9A01A_YELLOW);
+    centerText(buf, 155, 1, GC9A01A_YELLOW);
   } else {
-    centerText("Alarm off", 165, 1, GC9A01A_DARKGREY);
+    centerText("Alarm off", 155, 1, GC9A01A_DARKGREY);
   }
+  if (localIP.length() > 0) centerText(localIP.c_str(), 185, 1, GC9A01A_DARKGREY);
 }
 
 bool portalMode = false;
+String localIP = "";
 
 void setup() {
   Serial.begin(115200);
@@ -319,8 +326,8 @@ void playAlarmTone() {
 }
 
 void loop() {
+  server.handleClient();
   if (portalMode) {
-    server.handleClient();
     delay(2);
     return;
   }
