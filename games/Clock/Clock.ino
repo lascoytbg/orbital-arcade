@@ -143,7 +143,11 @@ h3{margin-top:1.2em;color:#0af}</style></head>
 <label>WiFi SSID</label><input name=ssid value="%SSID%">
 <label>Password</label><input name=pass type=password value="%PASS%">
 <label>Timezone</label><input name=tz value="%TZ%">
+<button type=submit>Save and restart</button>
+</form>
+<p>Timezone example: EET-2EEST,M3.5.0/3,M10.5.0/4</p>
 <h3>Alarm</h3>
+<form method=POST action=/alarm>
 <label>Hour</label><input name=ah type=number min=0 max=23 value="%AH%">
 <label>Minute</label><input name=am type=number min=0 max=59 value="%AM%">
 <label><input name=aon type=checkbox %AON% style="width:auto"> Alarm on</label>
@@ -155,9 +159,8 @@ h3{margin-top:1.2em;color:#0af}</style></head>
 <option value=3 %T3%>Beep</option>
 <option value=4 %T4%>Siren</option>
 </select>
-<button type=submit>Save and restart</button>
+<button type=submit>Set</button>
 </form>
-<p>Timezone example: EET-2EEST,M3.5.0/3,M10.5.0/4</p>
 <p>Hold the play button 3 s to open this page again.</p>
 </body></html>
 )raw";
@@ -179,6 +182,15 @@ void handleSave() {
   String ssid = server.arg("ssid");
   String pass = server.arg("pass");
   String tz = server.arg("tz");
+  saveSettings(ssid, pass, tz, alarmH, alarmM, alarmOn, alarmTone);
+  server.send(200, "text/html", "<h2>Saved. Restarting...</h2>");
+  delay(500);
+  ESP.restart();
+}
+
+bool forceRedraw = false;
+
+void handleAlarm() {
   int ah = server.arg("ah").toInt();
   int am = server.arg("am").toInt();
   bool aon = server.hasArg("aon");
@@ -186,10 +198,15 @@ void handleSave() {
   if (ah < 0) ah = 0; if (ah > 23) ah = 23;
   if (am < 0) am = 0; if (am > 59) am = 59;
   if (atone < 0 || atone > 4) atone = 0;
-  saveSettings(ssid, pass, tz, ah, am, aon, atone);
-  server.send(200, "text/html", "<h2>Saved. Restarting...</h2>");
-  delay(500);
-  ESP.restart();
+  alarmH = ah; alarmM = am; alarmOn = aon; alarmTone = atone;
+  alarmFiredToday = false;
+  prefs.putInt("ah", ah);
+  prefs.putInt("am", am);
+  prefs.putBool("aon", aon);
+  prefs.putInt("atone", atone);
+  forceRedraw = true;
+  server.sendHeader("Location", "/");
+  server.send(303);
 }
 
 void startPortal() {
@@ -197,6 +214,7 @@ void startPortal() {
   WiFi.softAP(AP_SSID);
   server.on("/", handleRoot);
   server.on("/save", HTTP_POST, handleSave);
+  server.on("/alarm", HTTP_POST, handleAlarm);
   server.begin();
   tft.fillScreen(GC9A01A_BLACK);
   centerText("SETUP", 60, 2, GC9A01A_YELLOW);
@@ -226,6 +244,7 @@ bool connectWiFi() {
   tzset();
   server.on("/", handleRoot);
   server.on("/save", HTTP_POST, handleSave);
+  server.on("/alarm", HTTP_POST, handleAlarm);
   server.begin();
   return true;
 }
@@ -258,7 +277,8 @@ void drawClock(int h, int m, int s) {
 void drawTime(int h, int m, int day, int mon, int year) {
   static int lastMin = -1;
   static bool lastRing = false;
-  if (m == lastMin && alarmRinging == lastRing) return;
+  if (m == lastMin && alarmRinging == lastRing && !forceRedraw) return;
+  forceRedraw = false;
   lastMin = m;
   lastRing = alarmRinging;
   tft.fillScreen(GC9A01A_BLACK);
