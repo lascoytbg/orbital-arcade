@@ -29,6 +29,7 @@
 #define ENCODER_CLK 34
 #define ENCODER_DT  33
 #define BUTTON_PIN  32
+#define BUZZER_PIN  25
 
 #define AP_SSID "Orbital-Clock"
 #define NTP_SERVER "pool.ntp.org"
@@ -50,6 +51,12 @@ int lastEncState = 0;
 const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
 String wifiSSID, wifiPass, tzString;
+int alarmH = 7, alarmM = 0;
+bool alarmOn = false;
+int alarmTone = 0;  // 0 gong, 1 chime, 2 ring, 3 beep, 4 siren
+bool alarmRinging = false;
+bool alarmFiredToday = false;
+int lastAlarmDay = -1;
 
 int ringOffset(int ring) {
   int off = 0;
@@ -106,28 +113,51 @@ void loadSettings() {
   wifiSSID = prefs.getString("ssid", "");
   wifiPass = prefs.getString("pass", "");
   tzString = prefs.getString("tz", "EET-2EEST,M3.5.0/3,M10.5.0/4");
+  alarmH = prefs.getInt("ah", 7);
+  alarmM = prefs.getInt("am", 0);
+  alarmOn = prefs.getBool("aon", false);
+  alarmTone = prefs.getInt("atone", 0);
 }
 
-void saveSettings(const String &ssid, const String &pass, const String &tz) {
+void saveSettings(const String &ssid, const String &pass, const String &tz,
+                  int ah, int am, bool aon, int atone) {
   prefs.putString("ssid", ssid);
   prefs.putString("pass", pass);
   prefs.putString("tz", tz);
+  prefs.putInt("ah", ah);
+  prefs.putInt("am", am);
+  prefs.putBool("aon", aon);
+  prefs.putInt("atone", atone);
 }
 
 const char *FORM = R"raw(
 <!DOCTYPE html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Orbital Clock</title>
 <style>body{font-family:sans-serif;background:#111;color:#eee;padding:1em}
-input,button{font-size:1.1em;width:100%;margin:.4em 0;padding:.5em}
-button{background:#0af;color:#000;border:0}</style></head>
+input,select,button{font-size:1.1em;width:100%;margin:.4em 0;padding:.5em}
+button{background:#0af;color:#000;border:0}
+h3{margin-top:1.2em;color:#0af}</style></head>
 <body><h2>Orbital Clock</h2>
 <form method=POST action=/save>
 <label>WiFi SSID</label><input name=ssid value="%SSID%">
 <label>Password</label><input name=pass type=password value="%PASS%">
 <label>Timezone</label><input name=tz value="%TZ%">
+<h3>Alarm</h3>
+<label>Hour</label><input name=ah type=number min=0 max=23 value="%AH%">
+<label>Minute</label><input name=am type=number min=0 max=59 value="%AM%">
+<label><input name=aon type=checkbox %AON% style="width:auto"> Alarm on</label>
+<label>Tone</label>
+<select name=atone>
+<option value=0 %T0%>Gong</option>
+<option value=1 %T1%>Short chime</option>
+<option value=2 %T2%>Ring</option>
+<option value=3 %T3%>Beep</option>
+<option value=4 %T4%>Siren</option>
+</select>
 <button type=submit>Save and restart</button>
 </form>
 <p>Timezone example: EET-2EEST,M3.5.0/3,M10.5.0/4</p>
+<p>Hold the play button 3 s to open this page again.</p>
 </body></html>
 )raw";
 
@@ -136,6 +166,11 @@ void handleRoot() {
   page.replace("%SSID%", wifiSSID);
   page.replace("%PASS%", wifiPass);
   page.replace("%TZ%", tzString);
+  page.replace("%AH%", String(alarmH));
+  page.replace("%AM%", String(alarmM));
+  page.replace("%AON%", alarmOn ? "checked" : "");
+  for (int i = 0; i < 5; i++)
+    page.replace("%T" + String(i) + "%", (alarmTone == i) ? "selected" : "");
   server.send(200, "text/html", page);
 }
 
@@ -143,7 +178,14 @@ void handleSave() {
   String ssid = server.arg("ssid");
   String pass = server.arg("pass");
   String tz = server.arg("tz");
-  saveSettings(ssid, pass, tz);
+  int ah = server.arg("ah").toInt();
+  int am = server.arg("am").toInt();
+  bool aon = server.hasArg("aon");
+  int atone = server.arg("atone").toInt();
+  if (ah < 0) ah = 0; if (ah > 23) ah = 23;
+  if (am < 0) am = 0; if (am > 59) am = 59;
+  if (atone < 0 || atone > 4) atone = 0;
+  saveSettings(ssid, pass, tz, ah, am, aon, atone);
   server.send(200, "text/html", "<h2>Saved. Restarting...</h2>");
   delay(500);
   ESP.restart();
@@ -206,14 +248,24 @@ void drawClock(int h, int m, int s) {
 
 void drawTime(int h, int m, int day, int mon, int year) {
   static int lastMin = -1;
-  if (m == lastMin) return;
+  static bool lastRing = false;
+  if (m == lastMin && alarmRinging == lastRing) return;
   lastMin = m;
+  lastRing = alarmRinging;
   tft.fillScreen(GC9A01A_BLACK);
-  char buf[20];
+  char buf[24];
   snprintf(buf, sizeof(buf), "%02d:%02d", h, m);
-  centerText(buf, 85, 4, GC9A01A_WHITE);
+  centerText(buf, 70, 4, GC9A01A_WHITE);
   snprintf(buf, sizeof(buf), "%02d/%02d/%04d", day, mon, year);
-  centerText(buf, 140, 2, GC9A01A_CYAN);
+  centerText(buf, 125, 2, GC9A01A_CYAN);
+  if (alarmRinging) {
+    centerText("ALARM", 165, 2, GC9A01A_RED);
+  } else if (alarmOn) {
+    snprintf(buf, sizeof(buf), "Alarm %02d:%02d", alarmH, alarmM);
+    centerText(buf, 165, 1, GC9A01A_YELLOW);
+  } else {
+    centerText("Alarm off", 165, 1, GC9A01A_DARKGREY);
+  }
 }
 
 bool portalMode = false;
@@ -228,6 +280,7 @@ void setup() {
   FastLED.clear();
   FastLED.show();
   pinMode(BUTTON_PIN, INPUT_PULLUP);
+  pinMode(BUZZER_PIN, OUTPUT);
   pinMode(ENCODER_CLK, INPUT_PULLUP);
   pinMode(ENCODER_DT, INPUT);
   lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
@@ -238,6 +291,33 @@ void setup() {
   }
 }
 
+void playAlarmTone() {
+  static unsigned long last = 0;
+  unsigned long now = millis();
+  if (now - last < 400) return;
+  last = now;
+  int base = 800;
+  switch (alarmTone) {
+    case 0: // gong
+      for (int f = 600; f > 200; f -= 40) { tone(BUZZER_PIN, f, 30); delay(30); }
+      break;
+    case 1: // short chime
+      tone(BUZZER_PIN, 1046, 80); delay(100);
+      tone(BUZZER_PIN, 1318, 120); delay(140);
+      break;
+    case 2: // ring
+      for (int i = 0; i < 3; i++) { tone(BUZZER_PIN, 1800, 60); delay(80); }
+      break;
+    case 3: // beep
+      tone(BUZZER_PIN, 1000, 150); delay(180);
+      break;
+    default: // siren
+      for (int f = 400; f < 1200; f += 50) { tone(BUZZER_PIN, f, 15); delay(15); }
+      break;
+  }
+  noTone(BUZZER_PIN);
+}
+
 void loop() {
   if (portalMode) {
     server.handleClient();
@@ -245,17 +325,48 @@ void loop() {
     return;
   }
 
+  // Hold button 3 s to open setup
+  static unsigned long holdStart = 0;
+  if (digitalRead(BUTTON_PIN) == LOW) {
+    if (holdStart == 0) holdStart = millis();
+    if (millis() - holdStart > 3000) {
+      portalMode = true;
+      startPortal();
+      return;
+    }
+  } else {
+    holdStart = 0;
+  }
+
   int delta = readEncoder();
   if (delta != 0) baseHue += delta * 4;
 
   if (digitalRead(BUTTON_PIN) == LOW && millis() - lastBtn > 300) {
     lastBtn = millis();
-    brightIdx = (brightIdx + 1) % 5;
-    FastLED.setBrightness(brightLevels[brightIdx]);
+    if (alarmRinging) {
+      alarmRinging = false;
+      noTone(BUZZER_PIN);
+    } else {
+      brightIdx = (brightIdx + 1) % 5;
+      FastLED.setBrightness(brightLevels[brightIdx]);
+    }
   }
 
   struct tm timeinfo;
   if (!getLocalTime(&timeinfo, 100)) { delay(200); return; }
+
+  // reset daily latch at midnight
+  if (timeinfo.tm_yday != lastAlarmDay) {
+    lastAlarmDay = timeinfo.tm_yday;
+    alarmFiredToday = false;
+  }
+  if (alarmOn && !alarmFiredToday &&
+      timeinfo.tm_hour == alarmH && timeinfo.tm_min == alarmM) {
+    alarmRinging = true;
+    alarmFiredToday = true;
+  }
+  if (alarmRinging) playAlarmTone();
+
   drawClock(timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
   drawTime(timeinfo.tm_hour, timeinfo.tm_min,
            timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
