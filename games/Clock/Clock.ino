@@ -266,18 +266,22 @@ void drawClock(int h, int m, int s) {
       setRingPixel(1, p1, tick.nscale8(50));
     }
   }
-  // Hours: fill ring 3 from 12 up to the current hour, empty at 12
+  // Hours: fill ring 3, brightest at 12, gentle fade toward the tip
   int hourVal = (h % 12) * 5 + m / 12;
   int hourPos = (mapToRing(hourVal, 3) + 1) % numLeds[3];
   CRGB hourCol = CHSV(20 + baseHue, 255, 220);
-  for (int i = 0; i < hourPos; i++) setRingPixel(3, i, hourCol.nscale8(160));
-  if (hourPos > 0) setRingPixel(3, hourPos, hourCol);
+  for (int i = 0; i <= hourPos && hourPos > 0; i++) {
+    uint8_t sc = 255 - (i * 90) / hourPos;   // 255 at 12, ~165 at tip
+    setRingPixel(3, i, hourCol.nscale8(sc));
+  }
 
-  // Minutes: fill ring 2 from 12 up to the current minute, empty at 0
+  // Minutes: same, brightest at 12, gentle fade toward the tip
   int minPos = mapToRing(m, 2);
   CRGB minCol = CHSV(160 + baseHue, 255, 230);
-  for (int i = 0; i < minPos; i++) setRingPixel(2, i, minCol.nscale8(160));
-  if (minPos > 0) setRingPixel(2, minPos, minCol);
+  for (int i = 0; i <= minPos && minPos > 0; i++) {
+    uint8_t sc = 255 - (i * 90) / minPos;
+    setRingPixel(2, i, minCol.nscale8(sc));
+  }
   setRingPixel(0, mapToRing(s, 0), CHSV(0 + baseHue, 255, 255));
   leds[totalLeds - 1] = CHSV(128 + baseHue, 80, 40);
   FastLED.show();
