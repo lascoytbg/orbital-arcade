@@ -91,57 +91,46 @@ bool connectWiFi() {
 
 int ledAtAngle(int ring, float angle) {
   int n = numLeds[ring];
-  if (n <= 0) return 0;
+  if (n <= 1) return 0;
   while (angle < 0) angle += 1.0f;
   while (angle >= 1.0f) angle -= 1.0f;
-  int idx = (int)(angle * n + 0.5f);
-  if (idx >= n) idx = 0;
+  int idx = (int)(angle * n + 0.5f) % n;
   return idx;
 }
 
-// Draw a hand from the center out to outerLimit.
-// Rings are numbered 0 = outermost. Center is ring 7.
-// outerLimit 0 = full length (seconds), 2 = minutes, 3 = hours.
-// Neighbors are lit dimmer for a soft anti-aliased edge.
-void drawHand(float angle, CRGB color, int outerLimit) {
-  for (int r = 7; r >= outerLimit; r--) {
-    int n = numLeds[r];
-    if (n <= 0) continue;
+// Rings: 0 = outer (60), 7 = innermost ring (8), 8 = center LED.
+// Hand is a solid radial line from the center out to stopRing (inclusive).
+void drawHand(float angle, CRGB color, int stopRing) {
+  // center
+  leds[totalLeds - 1] = color;
+  // rings from innermost (7) out to stopRing
+  for (int r = 7; r >= stopRing; r--) {
     int pos = ledAtAngle(r, angle);
     setRingPixel(r, pos, color);
-    if (n >= 12) {
-      setRingPixel(r, (pos + 1) % n, color.nscale8(70));
-      setRingPixel(r, (pos - 1 + n) % n, color.nscale8(70));
-    }
   }
 }
 
 void drawHands(int h, int m, int s) {
   FastLED.clear();
 
-  // Hour ticks on the outer ring, and a dimmer copy on the next ring
-  CRGB tick(12, 12, 20);
+  // Dim hour marks on the outer two rings
   for (int i = 0; i < 12; i++) {
     float a = i / 12.0f;
-    int pos0 = ledAtAngle(0, a);
-    setRingPixel(0, pos0, tick);
-    int pos1 = ledAtAngle(1, a);
-    setRingPixel(1, pos1, tick.nscale8(128));  // 50% dimmer
+    setRingPixel(0, ledAtAngle(0, a), CRGB(10, 10, 18));
   }
 
-  // Hour — from center out to ring 3, orange
-  float hourAngle = ((h % 12) * 60.0f + m) / 720.0f;
-  drawHand(hourAngle, CRGB(255, 120, 20), 3);
+  // Hour — center out to ring 3 (orange)
+  float hourAngle = ((h % 12) + m / 60.0f) / 12.0f;
+  drawHand(hourAngle, CRGB(255, 110, 15), 3);
 
-  // Minute — from center out to ring 2, cyan
+  // Minute — center out to ring 2 (cyan)
   float minAngle = (m + s / 60.0f) / 60.0f;
-  drawHand(minAngle, CRGB(0, 180, 255), 2);
+  drawHand(minAngle, CRGB(0, 170, 255), 2);
 
-  // Second — from center out to outer ring, red
+  // Second — center out to outer ring 0 (red)
   float secAngle = s / 60.0f;
-  drawHand(secAngle, CRGB(255, 20, 20), 0);
+  drawHand(secAngle, CRGB(255, 15, 15), 0);
 
-  leds[totalLeds - 1] = CRGB(60, 60, 70);
   FastLED.show();
 }
 
