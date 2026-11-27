@@ -1,12 +1,14 @@
 /**
-#include <math.h>
- * Clock — analog clock on the LED rings
- * Outer ring (60) = seconds, mid ring = minutes, inner ring = hours.
- * Time comes from NTP over WiFi.
+ * Clock — single-LED hands on the rings
+ * Outer ring: hour ticks + seconds
+ * Ring 1: hour ticks at 50%
+ * Ring 2: minutes
+ * Ring 3: hours
+ * Encoder cycles the hue.
  *
  * Pins match the arcade:
  *   TFT CS=5 DC=2 RST=4  MOSI=23 SCK=18
- *   WS2812=27
+ *   WS2812=27  Encoder CLK=34 DT=33
  *
  * Fill in WIFI_SSID and WIFI_PASS before uploading.
  */
@@ -21,11 +23,12 @@
 #define TFT_DC   2
 #define TFT_RST  4
 #define LED_PIN  27
+#define ENCODER_CLK 34
+#define ENCODER_DT  33
 
 #define WIFI_SSID "YOUR_SSID"
 #define WIFI_PASS "YOUR_PASSWORD"
 
-// NTP: adjust TZ to your offset. Example "EET-2EEST,M3.5.0/3,M10.5.0/4" for Sofia.
 #define TZ_STRING "EET-2EEST,M3.5.0/3,M10.5.0/4"
 #define NTP_SERVER "pool.ntp.org"
 
@@ -36,10 +39,9 @@ const int NUM_RINGS = 9;
 CRGB leds[totalLeds];
 Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
 
-// Hands live on these rings (outer to inner)
-const int SEC_RING  = 0;   // 60 LEDs — one per second
-const int MIN_RING  = 2;   // 40 LEDs
-const int HOUR_RING = 4;   // 24 LEDs
+uint8_t baseHue = 160;
+int lastEncState = 0;
+const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
 int ringOffset(int ring) {
   int off = 0;
@@ -68,6 +70,30 @@ void centerText(const char *str, int y, uint8_t size, uint16_t color) {
   tft.print(str);
 }
 
+int readEncoder() {
+  static int stableState = 0;
+  static unsigned long lastStep = 0;
+  int votes[4] = {0};
+  for (int i = 0; i < 10; i++) {
+    int clk = digitalRead(ENCODER_CLK);
+    int dt  = digitalRead(ENCODER_DT);
+    int st = (clk << 1) | dt;
+    if (st >= 0 && st < 4) votes[st]++;
+    delayMicroseconds(120);
+  }
+  int state = 0;
+  for (int i = 1; i < 4; i++) if (votes[i] > votes[state]) state = i;
+  if (votes[state] < 7) return 0;
+  if (state == stableState) return 0;
+  unsigned long now = millis();
+  if (now - lastStep < 25) { stableState = state; return 0; }
+  int idx = (stableState << 2) | state;
+  int delta = encTable[idx & 0x0F];
+  stableState = state;
+  if (delta != 0) lastStep = now;
+  return delta;
+}
+
 bool connectWiFi() {
   tft.fillScreen(GC9A01A_BLACK);
   centerText("CLOCK", 70, 2, GC9A01A_CYAN);
@@ -75,9 +101,7 @@ bool connectWiFi() {
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) {
-    delay(250);
-  }
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) delay(250);
   if (WiFi.status() != WL_CONNECTED) {
     centerText("WiFi failed", 150, 1, GC9A01A_RED);
     return false;
@@ -89,58 +113,40 @@ bool connectWiFi() {
   return true;
 }
 
-int ledAtAngle(int ring, float angle) {
+// Map a 0-59 value onto a ring
+int mapToRing(int value, int ring) {
   int n = numLeds[ring];
-  if (n <= 1) return 0;
-  while (angle < 0) angle += 1.0f;
-  while (angle >= 1.0f) angle -= 1.0f;
-  int idx = (int)(angle * n + 0.5f) % n;
-  return idx;
+  return (value * n) / 60;
 }
 
-// Rings: 0 = outer (60), 7 = innermost ring (8), 8 = center LED.
-// Hand is a solid radial line from the center out to stopRing (inclusive).
-void drawHand(float angle, CRGB color, int stopRing) {
-  // center
-  leds[totalLeds - 1] = color;
-  // rings from innermost (7) out to stopRing
-  for (int r = 7; r >= stopRing; r--) {
-    int pos = ledAtAngle(r, angle);
-    setRingPixel(r, pos, color);
-  }
-}
-
-void drawHands(int h, int m, int s) {
+void drawClock(int h, int m, int s) {
   FastLED.clear();
 
-  // Hour — center out to ring 3 (orange)
-  float hourAngle = ((h % 12) + m / 60.0f) / 12.0f;
-  drawHand(hourAngle, CRGB(255, 110, 15), 3);
-
-  // Minute — center out to ring 2 (cyan)
-  float minAngle = (m + s / 60.0f) / 60.0f;
-  drawHand(minAngle, CRGB(0, 170, 255), 2);
-
-  // Second — center out to outer ring 0 (red)
-  float secAngle = s / 60.0f;
-  drawHand(secAngle, CRGB(255, 15, 15), 0);
-
-  // Hour ticks on the outer ring, drawn last so they stay visible.
-  // LED 0 is 12 o'clock; every 5 LEDs is one hour.
+  // Hour ticks on outer ring, and 50% on ring 1
   for (int i = 0; i < 12; i++) {
-    int pos = (i * 5) % 60;
-    if (i == 0) {
-      setRingPixel(0, pos, CRGB(40, 40, 70));          // 12 o'clock, brighter
-      setRingPixel(1, ledAtAngle(1, 0.0f), CRGB(20, 20, 36));
-    } else {
-      setRingPixel(0, pos, CRGB(22, 22, 36));
-    }
+    int v = i * 5;
+    int p0 = mapToRing(v, 0);
+    int p1 = mapToRing(v, 1);
+    CRGB tick = CHSV(baseHue, 40, (i == 0) ? 50 : 28);
+    setRingPixel(0, p0, tick);
+    setRingPixel(1, p1, tick.nscale8(128));
   }
 
+  // Hours on ring 3
+  int hourVal = (h % 12) * 5 + m / 12;
+  setRingPixel(3, mapToRing(hourVal, 3), CHSV(baseHue, 255, 220));
+
+  // Minutes on ring 2
+  setRingPixel(2, mapToRing(m, 2), CHSV(baseHue + 40, 255, 230));
+
+  // Seconds on outer ring
+  setRingPixel(0, mapToRing(s, 0), CHSV(baseHue + 80, 255, 255));
+
+  leds[totalLeds - 1] = CHSV(baseHue, 80, 40);
   FastLED.show();
 }
 
-void drawTime(int h, int m, int s, int day, int mon, int year) {
+void drawTime(int h, int m, int day, int mon, int year) {
   static int lastMin = -1;
   if (m == lastMin) return;
   lastMin = m;
@@ -161,20 +167,22 @@ void setup() {
   FastLED.setBrightness(40);
   FastLED.clear();
   FastLED.show();
+  pinMode(ENCODER_CLK, INPUT_PULLUP);
+  pinMode(ENCODER_DT, INPUT);
+  lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
   connectWiFi();
 }
 
 void loop() {
+  int delta = readEncoder();
+  if (delta != 0) baseHue += delta * 4;
+
   struct tm timeinfo;
-  if (!getLocalTime(&timeinfo, 100)) {
-    // still waiting for NTP
-    delay(200);
-    return;
-  }
+  if (!getLocalTime(&timeinfo, 100)) { delay(200); return; }
   int h = timeinfo.tm_hour;
   int m = timeinfo.tm_min;
   int s = timeinfo.tm_sec;
-  drawHands(h, m, s);
-  drawTime(h, m, s, timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
-  delay(50);
+  drawClock(h, m, s);
+  drawTime(h, m, timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
+  delay(40);
 }
