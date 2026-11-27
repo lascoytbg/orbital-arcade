@@ -113,12 +113,6 @@ void drawHand(float angle, CRGB color, int stopRing) {
 void drawHands(int h, int m, int s) {
   FastLED.clear();
 
-  // Dim hour marks on the outer two rings
-  for (int i = 0; i < 12; i++) {
-    float a = i / 12.0f;
-    setRingPixel(0, ledAtAngle(0, a), CRGB(10, 10, 18));
-  }
-
   // Hour — center out to ring 3 (orange)
   float hourAngle = ((h % 12) + m / 60.0f) / 12.0f;
   drawHand(hourAngle, CRGB(255, 110, 15), 3);
@@ -130,6 +124,18 @@ void drawHands(int h, int m, int s) {
   // Second — center out to outer ring 0 (red)
   float secAngle = s / 60.0f;
   drawHand(secAngle, CRGB(255, 15, 15), 0);
+
+  // Hour ticks on the outer ring, drawn last so they stay visible.
+  // LED 0 is 12 o'clock; every 5 LEDs is one hour.
+  for (int i = 0; i < 12; i++) {
+    int pos = (i * 5) % 60;
+    if (i == 0) {
+      setRingPixel(0, pos, CRGB(40, 40, 70));          // 12 o'clock, brighter
+      setRingPixel(1, ledAtAngle(1, 0.0f), CRGB(20, 20, 36));
+    } else {
+      setRingPixel(0, pos, CRGB(22, 22, 36));
+    }
+  }
 
   FastLED.show();
 }
