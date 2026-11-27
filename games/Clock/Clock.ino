@@ -266,11 +266,12 @@ void drawClock(int h, int m, int s) {
       setRingPixel(1, p1, tick.nscale8(50));
     }
   }
-  // Hours: solid fill on ring 3 from 12 up to current, empty at 12
+  // Hours: solid fill on ring 3 from 12 up to current
   int hourVal = (h % 12) * 5 + m / 12;
-  int hourPos = (mapToRing(hourVal, 3) + 1) % numLeds[3];
+  int hourPos = mapToRing(hourVal, 3);
+  if (hourPos < 0) hourPos = 0;
   CRGB hourCol = CHSV(20 + baseHue, 255, 220);
-  for (int i = 0; i <= hourPos && hourPos > 0; i++) setRingPixel(3, i, hourCol);
+  for (int i = 0; i <= hourPos; i++) setRingPixel(3, i, hourCol);
 
   // Minutes: solid fill on ring 2 from 12 up to current, empty at 0
   int minPos = mapToRing(m, 2);
