@@ -125,7 +125,7 @@ Each sketch lives in its own folder:
   - Date on the TFT as DD/MM/YYYY
   - Settings page stays up on the home WiFi. The local IP is shown on the round display (and briefly after connect). Open http://<that-ip> to change WiFi, timezone, and the alarm.
   - If WiFi is not set or fails, or you hold the play button for 3 s, the board opens hotspot **Orbital-Clock** (open) at http://192.168.4.1.
-  - Alarm: set hour/minute, on/off, and a tone (gong, short chime, ring, beep, siren). Shown under the date. Press the play button to stop it.
+  - Alarm: set hour/minute, on/off, and a tone (gong, short chime, ring, beep, siren). Shown under the date. Tones play on the YM3812. Press the play button to stop it.
 - **HardwareTest** (`games/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
 - **EncoderTest** (`games/EncoderTest/`) — shows the encoder count and raw CLK / DT / SW levels. Use this to check the encoder and the GPIO 34/35 pull-ups.
 - **Orbital** (`games/Orbital/`) — classic timing game on the 60/40/24 rings. A cursor spins; press the button when it lands on the target. Encoder reverses direction.
