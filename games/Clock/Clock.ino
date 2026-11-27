@@ -102,20 +102,31 @@ int ledAtAngle(int ring, float angle) {
 // Draw a hand from the center out to outerLimit.
 // Rings are numbered 0 = outermost. Center is ring 7.
 // outerLimit 0 = full length (seconds), 2 = minutes, 3 = hours.
+// Neighbors are lit dimmer for a soft anti-aliased edge.
 void drawHand(float angle, CRGB color, int outerLimit) {
   for (int r = 7; r >= outerLimit; r--) {
+    int n = numLeds[r];
+    if (n <= 0) continue;
     int pos = ledAtAngle(r, angle);
     setRingPixel(r, pos, color);
+    if (n >= 12) {
+      setRingPixel(r, (pos + 1) % n, color.nscale8(70));
+      setRingPixel(r, (pos - 1 + n) % n, color.nscale8(70));
+    }
   }
 }
 
 void drawHands(int h, int m, int s) {
   FastLED.clear();
 
-  // Dim hour marks on the outer ring
+  // Hour ticks on the outer ring, and a dimmer copy on the next ring
+  CRGB tick(12, 12, 20);
   for (int i = 0; i < 12; i++) {
-    int pos = ledAtAngle(0, i / 12.0f);
-    setRingPixel(0, pos, CRGB(12, 12, 20));
+    float a = i / 12.0f;
+    int pos0 = ledAtAngle(0, a);
+    setRingPixel(0, pos0, tick);
+    int pos1 = ledAtAngle(1, a);
+    setRingPixel(1, pos1, tick.nscale8(128));  // 50% dimmer
   }
 
   // Hour — from center out to ring 3, orange
