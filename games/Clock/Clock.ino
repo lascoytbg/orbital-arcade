@@ -25,6 +25,7 @@
 #define LED_PIN  27
 #define ENCODER_CLK 34
 #define ENCODER_DT  33
+#define BUTTON_PIN  32
 
 #define WIFI_SSID "YOUR_SSID"
 #define WIFI_PASS "YOUR_PASSWORD"
@@ -40,6 +41,9 @@ CRGB leds[totalLeds];
 Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
 
 uint8_t baseHue = 160;
+const uint8_t brightLevels[] = {10, 25, 40, 70, 110};
+int brightIdx = 2;
+unsigned long lastBtn = 0;
 int lastEncState = 0;
 const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
@@ -126,7 +130,7 @@ void drawClock(int h, int m, int s) {
   for (int i = 0; i < 12; i++) {
     int p0 = (i * 5) % 60;                 // exact on 60-LED outer ring
     int p1 = (i * numLeds[1]) / 12;        // same angle on ring 1
-    CRGB tick = CHSV(baseHue, 30, (i == 0) ? 180 : 120);
+    CRGB tick = CHSV(baseHue, 200, (i == 0) ? 200 : 140);
     setRingPixel(0, p0, tick);
     setRingPixel(1, p1, tick.nscale8(128));
   }
@@ -166,6 +170,7 @@ void setup() {
   FastLED.setBrightness(40);
   FastLED.clear();
   FastLED.show();
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
   pinMode(ENCODER_CLK, INPUT_PULLUP);
   pinMode(ENCODER_DT, INPUT);
   lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
@@ -175,6 +180,12 @@ void setup() {
 void loop() {
   int delta = readEncoder();
   if (delta != 0) baseHue += delta * 4;
+
+  if (digitalRead(BUTTON_PIN) == LOW && millis() - lastBtn > 300) {
+    lastBtn = millis();
+    brightIdx = (brightIdx + 1) % 5;
+    FastLED.setBrightness(brightLevels[brightIdx]);
+  }
 
   struct tm timeinfo;
   if (!getLocalTime(&timeinfo, 100)) { delay(200); return; }
