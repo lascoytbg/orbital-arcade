@@ -132,7 +132,7 @@ void drawClock(int h, int m, int s) {
     int p1 = (i * numLeds[1]) / 12;        // same angle on ring 1
     CRGB tick = CHSV(baseHue, 200, (i == 0) ? 200 : 140);
     setRingPixel(0, p0, tick);
-    setRingPixel(1, p1, tick.nscale8(128));
+    setRingPixel(1, p1, tick.nscale8(50));
   }
 
   // Hours on ring 3
@@ -140,7 +140,7 @@ void drawClock(int h, int m, int s) {
   setRingPixel(3, mapToRing(hourVal, 3), CHSV(baseHue, 255, 220));
 
   // Minutes on ring 2
-  setRingPixel(2, mapToRing(m, 2), CHSV(baseHue + 40, 255, 230));
+  setRingPixel(2, mapToRing(m, 2), CHSV(baseHue + 85, 255, 240));
 
   // Seconds on outer ring
   setRingPixel(0, mapToRing(s, 0), CHSV(baseHue + 80, 255, 255));
