@@ -251,7 +251,7 @@ bool connectWiFi() {
 
 int mapToRing(int value, int ring) {
   int n = numLeds[ring];
-  return (value * n) / 60;
+  return (value * n + n / 2) / 60 % n;
 }
 
 void drawClock(int h, int m, int s) {
@@ -267,7 +267,7 @@ void drawClock(int h, int m, int s) {
     }
   }
   int hourVal = (h % 12) * 5 + m / 12;
-  setRingPixel(3, mapToRing(hourVal, 3), CHSV(20 + baseHue, 255, 220));
+  setRingPixel(3, (mapToRing(hourVal, 3) + 1) % numLeds[3], CHSV(20 + baseHue, 255, 220));
   setRingPixel(2, mapToRing(m, 2), CHSV(160 + baseHue, 255, 230));
   setRingPixel(0, mapToRing(s, 0), CHSV(0 + baseHue, 255, 255));
   leds[totalLeds - 1] = CHSV(128 + baseHue, 80, 40);
