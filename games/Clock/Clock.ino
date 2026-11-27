@@ -21,6 +21,7 @@
 #include <FastLED.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
+#include "opl2_optional.h"
 
 #define TFT_CS   5
 #define TFT_DC   2
@@ -29,7 +30,6 @@
 #define ENCODER_CLK 34
 #define ENCODER_DT  33
 #define BUTTON_PIN  32
-#define BUZZER_PIN  25
 
 #define AP_SSID "Orbital-Clock"
 #define NTP_SERVER "pool.ntp.org"
@@ -290,7 +290,7 @@ void setup() {
   FastLED.clear();
   FastLED.show();
   pinMode(BUTTON_PIN, INPUT_PULLUP);
-  pinMode(BUZZER_PIN, OUTPUT);
+  opl2Init();
   pinMode(ENCODER_CLK, INPUT_PULLUP);
   pinMode(ENCODER_DT, INPUT);
   lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
@@ -302,30 +302,31 @@ void setup() {
 }
 
 void playAlarmTone() {
+  if (!opl2Present) return;
   static unsigned long last = 0;
   unsigned long now = millis();
-  if (now - last < 400) return;
+  if (now - last < 500) return;
   last = now;
-  int base = 800;
   switch (alarmTone) {
-    case 0: // gong
-      for (int f = 600; f > 200; f -= 40) { tone(BUZZER_PIN, f, 30); delay(30); }
+    case 0: // gong — falling
+      opl2Note(0x200, 4, 0x08, 80);
+      opl2Note(0x180, 3, 0x10, 100);
+      opl2Note(0x100, 2, 0x18, 140);
       break;
     case 1: // short chime
-      tone(BUZZER_PIN, 1046, 80); delay(100);
-      tone(BUZZER_PIN, 1318, 120); delay(140);
+      opl2Note(0x1A0, 5, 0x10, 70);
+      opl2Note(0x240, 5, 0x0C, 100);
       break;
     case 2: // ring
-      for (int i = 0; i < 3; i++) { tone(BUZZER_PIN, 1800, 60); delay(80); }
+      for (int i = 0; i < 3; i++) opl2Note(0x280, 6, 0x10, 50);
       break;
     case 3: // beep
-      tone(BUZZER_PIN, 1000, 150); delay(180);
+      opl2Note(0x160, 5, 0x12, 150);
       break;
-    default: // siren
-      for (int f = 400; f < 1200; f += 50) { tone(BUZZER_PIN, f, 15); delay(15); }
+    default: // siren — rising
+      for (uint16_t f = 0x100; f < 0x280; f += 0x30) opl2Note(f, 5, 0x10, 25);
       break;
   }
-  noTone(BUZZER_PIN);
 }
 
 void loop() {
@@ -355,7 +356,7 @@ void loop() {
     lastBtn = millis();
     if (alarmRinging) {
       alarmRinging = false;
-      noTone(BUZZER_PIN);
+      if (opl2Present) opl2Write(0xB0, 0x00);
     } else {
       brightIdx = (brightIdx + 1) % 5;
       FastLED.setBrightness(brightLevels[brightIdx]);
