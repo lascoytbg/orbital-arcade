@@ -51,6 +51,7 @@ int lastEncState = 0;
 const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
 String wifiSSID, wifiPass, tzString;
+String localIP = "";
 int alarmH = 7, alarmM = 0;
 bool alarmOn = false;
 int alarmTone = 0;  // 0 gong, 1 chime, 2 ring, 3 beep, 4 siren
@@ -278,7 +279,6 @@ void drawTime(int h, int m, int day, int mon, int year) {
 }
 
 bool portalMode = false;
-String localIP = "";
 
 void setup() {
   Serial.begin(115200);
