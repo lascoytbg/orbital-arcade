@@ -1,20 +1,23 @@
 /**
  * Clock — single-LED hands on the rings
- * Outer ring: hour ticks + seconds
- * Ring 1: hour ticks at 50%
- * Ring 2: minutes
- * Ring 3: hours
- * Encoder cycles the hue.
+ * Outer ring: hour ticks + seconds (red)
+ * Ring 1: ticks at ~20%
+ * Ring 2: minutes (blue)
+ * Ring 3: hours (orange)
+ * Ticks: cyan
+ * Encoder shifts hue. Button cycles 5 brightness levels.
+ * Time from NTP. If WiFi is not configured or fails, the board
+ * opens a hotspot "Orbital-Clock" (no password) at 192.168.4.1
+ * where you can set SSID, password, and timezone.
  *
- * Pins match the arcade:
- *   TFT CS=5 DC=2 RST=4  MOSI=23 SCK=18
- *   WS2812=27  Encoder CLK=34 DT=33
- *
- * Fill in WIFI_SSID and WIFI_PASS before uploading.
+ * Pins: TFT CS=5 DC=2 RST=4 MOSI=23 SCK=18  WS2812=27
+ *       Encoder CLK=34 DT=33  Button=32
  */
 
 #include <WiFi.h>
+#include <WebServer.h>
 #include <time.h>
+#include <Preferences.h>
 #include <FastLED.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
@@ -27,10 +30,7 @@
 #define ENCODER_DT  33
 #define BUTTON_PIN  32
 
-#define WIFI_SSID "YOUR_SSID"
-#define WIFI_PASS "YOUR_PASSWORD"
-
-#define TZ_STRING "EET-2EEST,M3.5.0/3,M10.5.0/4"
+#define AP_SSID "Orbital-Clock"
 #define NTP_SERVER "pool.ntp.org"
 
 const int numLeds[] = {60, 48, 40, 32, 24, 16, 12, 8, 1};
@@ -39,6 +39,8 @@ const int NUM_RINGS = 9;
 
 CRGB leds[totalLeds];
 Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
+Preferences prefs;
+WebServer server(80);
 
 uint8_t baseHue = 0;
 const uint8_t brightLevels[] = {10, 25, 40, 70, 110};
@@ -46,6 +48,8 @@ int brightIdx = 2;
 unsigned long lastBtn = 0;
 int lastEncState = 0;
 const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+
+String wifiSSID, wifiPass, tzString;
 
 int ringOffset(int ring) {
   int off = 0;
@@ -65,8 +69,7 @@ void setRingPixel(int ring, int index, CRGB color) {
 void centerText(const char *str, int y, uint8_t size, uint16_t color) {
   tft.setTextSize(size);
   tft.setTextColor(color);
-  int16_t x1, y1;
-  uint16_t w, h;
+  int16_t x1, y1; uint16_t w, h;
   tft.getTextBounds(str, 0, 0, &x1, &y1, &w, &h);
   int x = (240 - w) / 2;
   if (x < 8) x = 8;
@@ -98,12 +101,74 @@ int readEncoder() {
   return delta;
 }
 
+void loadSettings() {
+  prefs.begin("clock", false);
+  wifiSSID = prefs.getString("ssid", "");
+  wifiPass = prefs.getString("pass", "");
+  tzString = prefs.getString("tz", "EET-2EEST,M3.5.0/3,M10.5.0/4");
+}
+
+void saveSettings(const String &ssid, const String &pass, const String &tz) {
+  prefs.putString("ssid", ssid);
+  prefs.putString("pass", pass);
+  prefs.putString("tz", tz);
+}
+
+const char *FORM = R"raw(
+<!DOCTYPE html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Orbital Clock</title>
+<style>body{font-family:sans-serif;background:#111;color:#eee;padding:1em}
+input,button{font-size:1.1em;width:100%;margin:.4em 0;padding:.5em}
+button{background:#0af;color:#000;border:0}</style></head>
+<body><h2>Orbital Clock</h2>
+<form method=POST action=/save>
+<label>WiFi SSID</label><input name=ssid value="%SSID%">
+<label>Password</label><input name=pass type=password value="%PASS%">
+<label>Timezone</label><input name=tz value="%TZ%">
+<button type=submit>Save and restart</button>
+</form>
+<p>Timezone example: EET-2EEST,M3.5.0/3,M10.5.0/4</p>
+</body></html>
+)raw";
+
+void handleRoot() {
+  String page = FORM;
+  page.replace("%SSID%", wifiSSID);
+  page.replace("%PASS%", wifiPass);
+  page.replace("%TZ%", tzString);
+  server.send(200, "text/html", page);
+}
+
+void handleSave() {
+  String ssid = server.arg("ssid");
+  String pass = server.arg("pass");
+  String tz = server.arg("tz");
+  saveSettings(ssid, pass, tz);
+  server.send(200, "text/html", "<h2>Saved. Restarting...</h2>");
+  delay(500);
+  ESP.restart();
+}
+
+void startPortal() {
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(AP_SSID);
+  server.on("/", handleRoot);
+  server.on("/save", HTTP_POST, handleSave);
+  server.begin();
+  tft.fillScreen(GC9A01A_BLACK);
+  centerText("SETUP", 60, 2, GC9A01A_YELLOW);
+  centerText("Connect to", 100, 1, GC9A01A_WHITE);
+  centerText(AP_SSID, 120, 1, GC9A01A_CYAN);
+  centerText("192.168.4.1", 150, 1, GC9A01A_GREEN);
+}
+
 bool connectWiFi() {
+  if (wifiSSID.length() == 0) return false;
   tft.fillScreen(GC9A01A_BLACK);
   centerText("CLOCK", 70, 2, GC9A01A_CYAN);
   centerText("Connecting...", 110, 1, GC9A01A_WHITE);
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.begin(wifiSSID.c_str(), wifiPass.c_str());
   unsigned long start = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) delay(250);
   if (WiFi.status() != WL_CONNECTED) {
@@ -112,12 +177,11 @@ bool connectWiFi() {
   }
   centerText("WiFi OK", 150, 1, GC9A01A_GREEN);
   configTime(0, 0, NTP_SERVER);
-  setenv("TZ", TZ_STRING, 1);
+  setenv("TZ", tzString.c_str(), 1);
   tzset();
   return true;
 }
 
-// Map a 0-59 value onto a ring
 int mapToRing(int value, int ring) {
   int n = numLeds[ring];
   return (value * n) / 60;
@@ -125,26 +189,17 @@ int mapToRing(int value, int ring) {
 
 void drawClock(int h, int m, int s) {
   FastLED.clear();
-
-  // Hour ticks on outer ring, and 50% on ring 1
   for (int i = 0; i < 12; i++) {
-    int p0 = (i * 5) % 60;                 // exact on 60-LED outer ring
-    int p1 = (i * numLeds[1]) / 12;        // same angle on ring 1
+    int p0 = (i * 5) % 60;
+    int p1 = (i * numLeds[1]) / 12;
     CRGB tick = CHSV(128 + baseHue, 255, (i == 0) ? 200 : 140);
     setRingPixel(0, p0, tick);
     setRingPixel(1, p1, tick.nscale8(50));
   }
-
-  // Hours on ring 3
   int hourVal = (h % 12) * 5 + m / 12;
   setRingPixel(3, mapToRing(hourVal, 3), CHSV(20 + baseHue, 255, 220));
-
-  // Minutes on ring 2
   setRingPixel(2, mapToRing(m, 2), CHSV(160 + baseHue, 255, 230));
-
-  // Seconds on outer ring
   setRingPixel(0, mapToRing(s, 0), CHSV(0 + baseHue, 255, 255));
-
   leds[totalLeds - 1] = CHSV(128 + baseHue, 80, 40);
   FastLED.show();
 }
@@ -161,6 +216,8 @@ void drawTime(int h, int m, int day, int mon, int year) {
   centerText(buf, 140, 2, GC9A01A_CYAN);
 }
 
+bool portalMode = false;
+
 void setup() {
   Serial.begin(115200);
   tft.begin();
@@ -174,10 +231,20 @@ void setup() {
   pinMode(ENCODER_CLK, INPUT_PULLUP);
   pinMode(ENCODER_DT, INPUT);
   lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
-  connectWiFi();
+  loadSettings();
+  if (!connectWiFi()) {
+    portalMode = true;
+    startPortal();
+  }
 }
 
 void loop() {
+  if (portalMode) {
+    server.handleClient();
+    delay(2);
+    return;
+  }
+
   int delta = readEncoder();
   if (delta != 0) baseHue += delta * 4;
 
@@ -189,10 +256,8 @@ void loop() {
 
   struct tm timeinfo;
   if (!getLocalTime(&timeinfo, 100)) { delay(200); return; }
-  int h = timeinfo.tm_hour;
-  int m = timeinfo.tm_min;
-  int s = timeinfo.tm_sec;
-  drawClock(h, m, s);
-  drawTime(h, m, timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
+  drawClock(timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
+  drawTime(timeinfo.tm_hour, timeinfo.tm_min,
+           timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
   delay(40);
 }
