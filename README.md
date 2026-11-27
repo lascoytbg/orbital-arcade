@@ -57,8 +57,8 @@ Many modules label the SPI pins as **SDA** and **SCL**, which makes them look li
 | SD CS | 13 | |
 | WS2812 data | 27 | |
 | Play button | 32 | Active low, INPUT_PULLUP |
-| Encoder CLK | 33 | |
-| Encoder DT | 34 | Input-only, needs external 10k pull-up |
+| Encoder CLK | 34 | Input-only, needs external pull-up |
+| Encoder DT | 33 | |
 | Encoder SW | 35 | Input-only, needs external 10k pull-up |
 | Buzzer | 25 | |
 | OPL2 A0 | 14 | Cheerful board (GPIO 16 not broken out) |
@@ -114,6 +114,18 @@ Each sketch lives in its own folder:
 - **Arcade** (`games/Arcade/`) — all playable games in one sketch with a rotary-encoder menu. Encoder scrolls, button launches, encoder button returns to the menu. Jukebox is excluded for now.
 
 ### Games
+- **Clock** (`games/Clock/`) — analog clock on the rings, time from NTP over WiFi.
+  - Outer ring: hour ticks + seconds (red)
+  - Ring 1: same ticks at ~20% brightness
+  - Ring 2: minutes (blue)
+  - Ring 3: hours (orange)
+  - Ticks: cyan
+  - Encoder shifts the hue of all elements together
+  - Play button cycles 5 brightness levels (10 / 25 / 40 / 70 / 110)
+  - Date on the TFT as DD/MM/YYYY
+  - Settings page stays up on the home WiFi. The local IP is shown on the round display (and briefly after connect). Open http://<that-ip> to change WiFi, timezone, and the alarm.
+  - If WiFi is not set or fails, or you hold the play button for 3 s, the board opens hotspot **Orbital-Clock** (open) at http://192.168.4.1.
+  - Alarm: set hour/minute, on/off, and a tone (gong, short chime, ring, beep, siren). Shown under the date. Tones play on the YM3812. Press the play button to stop it.
 - **HardwareTest** (`games/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
 - **EncoderTest** (`games/EncoderTest/`) — shows the encoder count and raw CLK / DT / SW levels. Use this to check the encoder and the GPIO 34/35 pull-ups.
 - **Orbital** (`games/Orbital/`) — classic timing game on the 60/40/24 rings. A cursor spins; press the button when it lands on the target. Encoder reverses direction.
@@ -133,6 +145,18 @@ Each sketch lives in its own folder:
 - **BossBattle** (`games/BossBattle/`) — heavier boss-battle theme.
 
 Shared pin definitions are in `pins.h`.
+
+
+### Encoder debounce (recommended)
+
+GPIO 34 and 35 are input-only and have no internal pull-ups. For reliable CLK / DT / SW:
+
+- 10 kΩ pull-up to 3.3 V on each of A, B, and SW
+- 10 kΩ series resistor on each line
+- 1N4148 diode across each series resistor (cathode toward the encoder)
+- 10 nF capacitor to GND on the MCU side of each line
+
+This matches the classic RC + diode encoder filter.
 
 ## LED matrix
 Outer → center: **60, 48, 40, 32, 24, 16, 12, 8, 1** (total 241).  

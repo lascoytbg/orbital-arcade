@@ -15,8 +15,8 @@
 #define TFT_RST  4
 #define LED_PIN  27
 #define BUTTON_PIN 32
-#define ENCODER_CLK 33
-#define ENCODER_DT  34
+#define ENCODER_CLK 34
+#define ENCODER_DT  33
 #define ENCODER_SW  35
 #define BUZZER_PIN  25
 #define USE_BUZZER  1
@@ -49,6 +49,8 @@ bool displayDirty = true;
 String statusMsg = "";
 
 unsigned long lastBtn = 0;
+unsigned long btnDownSince = 0;
+bool btnWasDown = false;
 unsigned long lastEncSw = 0;
 int lastEncState = 0;
 const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
@@ -81,15 +83,28 @@ void setRingPixel(int ring, int index, CRGB color) {
 }
 
 int readEncoder() {
-  int clk = digitalRead(ENCODER_CLK);
-  int dt  = digitalRead(ENCODER_DT);
-  int state = (clk << 1) | dt;
-  int idx = (lastEncState << 2) | state;
+  static int stableState = 0;
+  static unsigned long lastStep = 0;
+  int votes[4] = {0};
+  for (int i = 0; i < 10; i++) {
+    int clk = digitalRead(ENCODER_CLK);
+    int dt  = digitalRead(ENCODER_DT);
+    int st = (clk << 1) | dt;
+    if (st >= 0 && st < 4) votes[st]++;
+    delayMicroseconds(120);
+  }
+  int state = 0;
+  for (int i = 1; i < 4; i++) if (votes[i] > votes[state]) state = i;
+  if (votes[state] < 7) return 0;
+  if (state == stableState) return 0;
+  unsigned long now = millis();
+  if (now - lastStep < 25) { stableState = state; return 0; }
+  int idx = (stableState << 2) | state;
   int delta = encTable[idx & 0x0F];
-  lastEncState = state;
+  stableState = state;
+  if (delta != 0) lastStep = now;
   return delta;
 }
-
 void opl2Tone(uint16_t fnum, uint8_t block, uint8_t vol) {
   if (!opl2Present) return;
   opl2Write(0x20, 0x21);
@@ -180,9 +195,20 @@ void drawHUD() {
   snprintf(buf, sizeof(buf), "Ring %d/8", currentRing + 1);
   centerText(buf, 110, 2, GC9A01A_GREEN);
   if (statusMsg.length() > 0) centerText(statusMsg.c_str(), 145, 1, GC9A01A_ORANGE);
-  centerText("EncSW = exit", 190, 1, GC9A01A_DARKGREY);
+  centerText("Hold Btn = exit", 190, 1, GC9A01A_DARKGREY);
 }
 
+
+bool buttonLongPressed(unsigned long now) {
+  int low = 0;
+  for (int i = 0; i < 5; i++) { if (digitalRead(BUTTON_PIN) == LOW) low++; delayMicroseconds(200); }
+  bool down = (low >= 4);
+  if (down && !btnWasDown) btnDownSince = now;
+  if (!down) btnDownSince = now;
+  btnWasDown = down;
+  if (down && now - btnDownSince > 3000) { btnDownSince = now; return true; }
+  return false;
+}
 void setup() {
   Serial.begin(115200);
   randomSeed(esp_random());

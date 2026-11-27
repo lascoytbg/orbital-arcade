@@ -21,8 +21,8 @@
 #define TFT_RST  4
 #define LED_PIN  27
 #define BUTTON_PIN 32
-#define ENCODER_CLK 33
-#define ENCODER_DT  34
+#define ENCODER_CLK 34
+#define ENCODER_DT  33
 #define ENCODER_SW  35
 #define BUZZER_PIN  25
 #define USE_BUZZER  1
@@ -43,14 +43,14 @@ const char *gameNames[] = {
   "Defender", "Phase Lock", "Color", "Gravity"
 };
 const char *gameHelp[] = {
-  "Enc=dir  Btn=hit",
-  "Enc=dir  Btn=hit",
-  "Enc=dir  Btn=sync",
-  "Enc=pick  Btn=ok",
-  "Enc=aim  Btn=shoot",
-  "Enc=speed  Btn=lock",
-  "Enc=pick  Btn=ok",
-  "Enc=window  Btn=pulse"
+  "Time the hit on each ring",
+  "Paint planets your color",
+  "Sync the moving dots",
+  "Repeat the sequence",
+  "Shoot the threats",
+  "Lock the phases",
+  "Match the colors",
+  "Pulse in the window"
 };
 
 Game currentGame = MENU;
@@ -68,6 +68,8 @@ int lastEncState = 0;
 const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
+unsigned long btnDownSince = 0;
+bool btnWasDown = false;
 
 int pos[6];
 int dir[6];
@@ -135,19 +137,55 @@ void setRingPixel(int ring, int index, CRGB color) {
   leds[ringOffset(ring) + index] = color;
 }
 
+// Robust encoder: sample 6 times, require a stable Gray-code
+// transition, and ignore anything that is not a clean step.
+// GPIO 34 is input-only and has no internal pull-up, so it is noisy.
 int readEncoder() {
-  int clk = digitalRead(ENCODER_CLK);
-  int dt  = digitalRead(ENCODER_DT);
-  int state = (clk << 1) | dt;
-  int idx = (lastEncState << 2) | state;
+  static int stableState = 0;
+  static unsigned long lastStep = 0;
+  int votes[4] = {0};
+  for (int i = 0; i < 10; i++) {
+    int clk = digitalRead(ENCODER_CLK);
+    int dt  = digitalRead(ENCODER_DT);
+    int st = (clk << 1) | dt;
+    if (st >= 0 && st < 4) votes[st]++;
+    delayMicroseconds(120);
+  }
+  int state = 0;
+  for (int i = 1; i < 4; i++) if (votes[i] > votes[state]) state = i;
+  if (votes[state] < 7) return 0;
+  if (state == stableState) return 0;
+  unsigned long now = millis();
+  if (now - lastStep < 25) { stableState = state; return 0; }
+  int idx = (stableState << 2) | state;
   int delta = encTable[idx & 0x0F];
-  lastEncState = state;
+  stableState = state;
+  if (delta != 0) lastStep = now;
   return delta;
 }
-
 bool buttonPressed(unsigned long now, int debounce = 280) {
   if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > (unsigned)debounce) {
     lastBtn = now;
+    return true;
+  }
+  return false;
+}
+
+// Returns true once when the play button has been held > 3 s.
+bool buttonLongPressed(unsigned long now) {
+  // Require a continuous, multi-sample LOW for > 3 s.
+  // A single noise spike cannot start or complete the timer.
+  int low = 0;
+  for (int i = 0; i < 5; i++) {
+    if (digitalRead(BUTTON_PIN) == LOW) low++;
+    delayMicroseconds(200);
+  }
+  bool down = (low >= 4);
+  if (down && !btnWasDown) btnDownSince = now;
+  if (!down) btnDownSince = now;   // release resets the timer
+  btnWasDown = down;
+  if (down && now - btnDownSince > 3000) {
+    btnDownSince = now;
     return true;
   }
   return false;
@@ -236,6 +274,7 @@ void attractPulse(unsigned long now) {
 }
 
 void attractUpdate(unsigned long now) {
+  FastLED.setBrightness(14);
   if (now - attractStart > ATTRACT_MS) {
     attractStart = now;
     attractScene = (attractScene + 1) % 4;
@@ -354,12 +393,22 @@ void drawIntro() {
   if (!displayDirty) return;
   displayDirty = false;
   tft.fillScreen(GC9A01A_BLACK);
-  centerText(gameNames[currentGame], 50, 2, GC9A01A_CYAN);
-  centerText(gameHelp[currentGame], 90, 1, GC9A01A_WHITE);
+  centerText(gameNames[currentGame], 40, 2, GC9A01A_CYAN);
+  // Wrap the short description over two lines if needed
+  String d = gameHelp[currentGame];
+  if (d.length() > 20) {
+    int mid = d.length() / 2;
+    while (mid < (int)d.length() && d[mid] != ' ') mid++;
+    if (mid >= (int)d.length()) mid = d.length() / 2;
+    centerText(d.substring(0, mid).c_str(), 80, 1, GC9A01A_WHITE);
+    centerText(d.substring(mid + 1).c_str(), 98, 1, GC9A01A_WHITE);
+  } else {
+    centerText(d.c_str(), 90, 1, GC9A01A_WHITE);
+  }
   char buf[32];
   snprintf(buf, sizeof(buf), "Best %d", highscore[currentGame]);
-  centerText(buf, 125, 2, GC9A01A_YELLOW);
-  centerText("Press to start", 170, 1, GC9A01A_GREEN);
+  centerText(buf, 130, 2, GC9A01A_YELLOW);
+  centerText("Press to start", 175, 1, GC9A01A_GREEN);
 }
 
 void drawHUD(const char *title) {
@@ -377,7 +426,7 @@ void drawHUD(const char *title) {
     if (s.length() > 18) s = s.substring(0, 16) + "..";
     centerText(s.c_str(), 108, 1, GC9A01A_ORANGE);
   }
-  centerText("EncSW = menu", 200, 1, GC9A01A_DARKGREY);
+  centerText("EncSW = menu", 180, 1, GC9A01A_DARKGREY);
 }
 
 const int ORB_RINGS[3] = {0, 2, 4};
@@ -514,7 +563,14 @@ void obsessionUpdate(unsigned long now) {
     }
     displayDirty = true;
   }
-  drawHUD("OBSESSION");
+  // Always show live score + ring so a stale value cannot stick
+  if (displayDirty) drawHUD("OBSESSION");
+  else {
+    char buf[24];
+    snprintf(buf, sizeof(buf), "Score %d  R%d", score, obsRing + 1);
+    tft.fillRect(20, 58, 200, 16, GC9A01A_BLACK);
+    centerText(buf, 62, 1, GC9A01A_WHITE);
+  }
 }
 
 void radialReset() {
@@ -825,6 +881,7 @@ void gravityUpdate(unsigned long now) {
 void launchGame(Game g) {
   currentGame = g;
   phase = INTRO;
+  FastLED.setBrightness(40);
   FastLED.clear();
   FastLED.show();
   switch (g) {

@@ -3,7 +3,7 @@
  * Encoder reverses direction. Button hits. Encoder switch exits.
  */
 #define GAME_TITLE "ORBITAL"
-#define GAME_HELP "Enc=dir  Btn=hit"
+#define GAME_HELP "Time the hit on each ring"
 #define PREF_NS "orbital"
 #define WIN_BLOCK 4
 const uint16_t WIN_NOTES[4] = {0x16B, 0x181, 0x1A0, 0x1C0};
@@ -19,8 +19,8 @@ const uint16_t WIN_NOTES[4] = {0x16B, 0x181, 0x1A0, 0x1C0};
 #define TFT_RST  4
 #define LED_PIN  27
 #define BUTTON_PIN 32
-#define ENCODER_CLK 33
-#define ENCODER_DT  34
+#define ENCODER_CLK 34
+#define ENCODER_DT  33
 #define ENCODER_SW  35
 #define BUZZER_PIN  25
 #define USE_BUZZER  1
@@ -45,6 +45,8 @@ String statusMsg = "";
 
 unsigned long lastBtn = 0;
 unsigned long lastEncSw = 0;
+unsigned long btnDownSince = 0;
+bool btnWasDown = false;
 int lastEncState = 0;
 const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 
@@ -76,15 +78,28 @@ void setRingPixel(int ring, int index, CRGB color) {
 }
 
 int readEncoder() {
-  int clk = digitalRead(ENCODER_CLK);
-  int dt  = digitalRead(ENCODER_DT);
-  int state = (clk << 1) | dt;
-  int idx = (lastEncState << 2) | state;
+  static int stableState = 0;
+  static unsigned long lastStep = 0;
+  int votes[4] = {0};
+  for (int i = 0; i < 10; i++) {
+    int clk = digitalRead(ENCODER_CLK);
+    int dt  = digitalRead(ENCODER_DT);
+    int st = (clk << 1) | dt;
+    if (st >= 0 && st < 4) votes[st]++;
+    delayMicroseconds(120);
+  }
+  int state = 0;
+  for (int i = 1; i < 4; i++) if (votes[i] > votes[state]) state = i;
+  if (votes[state] < 7) return 0;
+  if (state == stableState) return 0;
+  unsigned long now = millis();
+  if (now - lastStep < 25) { stableState = state; return 0; }
+  int idx = (stableState << 2) | state;
   int delta = encTable[idx & 0x0F];
-  lastEncState = state;
+  stableState = state;
+  if (delta != 0) lastStep = now;
   return delta;
 }
-
 void opl2Tone(uint16_t fnum, uint8_t block, uint8_t vol) {
   if (!opl2Present) return;
   opl2Write(0x20, 0x21);
@@ -140,6 +155,16 @@ bool buttonPressed(unsigned long now, int debounce = 280) {
   }
   return false;
 }
+bool buttonLongPressed(unsigned long now) {
+  int low = 0;
+  for (int i = 0; i < 5; i++) { if (digitalRead(BUTTON_PIN) == LOW) low++; delayMicroseconds(200); }
+  bool down = (low >= 4);
+  if (down && !btnWasDown) btnDownSince = now;
+  if (!down) btnDownSince = now;
+  btnWasDown = down;
+  if (down && now - btnDownSince > 3000) { btnDownSince = now; return true; }
+  return false;
+}
 
 void drawIntro() {
   if (!displayDirty) return;
@@ -168,7 +193,7 @@ void drawHUD() {
     if (s.length() > 18) s = s.substring(0, 16) + "..";
     centerText(s.c_str(), 110, 1, GC9A01A_ORANGE);
   }
-  centerText("EncSW = exit", 200, 1, GC9A01A_DARKGREY);
+  centerText("EncSW = exit", 180, 1, GC9A01A_DARKGREY);
 }
 
 const int ORB_RINGS[3] = {0, 2, 4};

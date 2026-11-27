@@ -3,7 +3,7 @@
  * Encoder reverses the outer ring. Button checks alignment.
  */
 #define GAME_TITLE "RADIAL"
-#define GAME_HELP "Enc=dir  Btn=sync"
+#define GAME_HELP "Sync the moving dots"
 #define PREF_NS "radial"
 #define WIN_BLOCK 5
 const uint16_t WIN_NOTES[4] = {0x1A0, 0x1A0, 0x1C0, 0x200};
@@ -19,8 +19,8 @@ const uint16_t WIN_NOTES[4] = {0x1A0, 0x1A0, 0x1C0, 0x200};
 #define TFT_RST  4
 #define LED_PIN  27
 #define BUTTON_PIN 32
-#define ENCODER_CLK 33
-#define ENCODER_DT  34
+#define ENCODER_CLK 34
+#define ENCODER_DT  33
 #define ENCODER_SW  35
 #define BUZZER_PIN  25
 #define USE_BUZZER  1
@@ -58,10 +58,26 @@ void setRingPixel(int ring, int index, CRGB color) {
   leds[ringOffset(ring) + index] = color;
 }
 int readEncoder() {
-  int clk = digitalRead(ENCODER_CLK), dt = digitalRead(ENCODER_DT);
-  int state = (clk << 1) | dt;
-  int delta = encTable[((lastEncState << 2) | state) & 0x0F];
-  lastEncState = state;
+  static int stableState = 0;
+  static unsigned long lastStep = 0;
+  int votes[4] = {0};
+  for (int i = 0; i < 10; i++) {
+    int clk = digitalRead(ENCODER_CLK);
+    int dt  = digitalRead(ENCODER_DT);
+    int st = (clk << 1) | dt;
+    if (st >= 0 && st < 4) votes[st]++;
+    delayMicroseconds(120);
+  }
+  int state = 0;
+  for (int i = 1; i < 4; i++) if (votes[i] > votes[state]) state = i;
+  if (votes[state] < 7) return 0;
+  if (state == stableState) return 0;
+  unsigned long now = millis();
+  if (now - lastStep < 25) { stableState = state; return 0; }
+  int idx = (stableState << 2) | state;
+  int delta = encTable[idx & 0x0F];
+  stableState = state;
+  if (delta != 0) lastStep = now;
   return delta;
 }
 void opl2Tone(uint16_t fnum, uint8_t block, uint8_t vol) {
@@ -93,6 +109,16 @@ bool buttonPressed(unsigned long now, int debounce = 280) {
   if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > (unsigned)debounce) { lastBtn = now; return true; }
   return false;
 }
+bool buttonLongPressed(unsigned long now) {
+  int low = 0;
+  for (int i = 0; i < 5; i++) { if (digitalRead(BUTTON_PIN) == LOW) low++; delayMicroseconds(200); }
+  bool down = (low >= 4);
+  if (down && !btnWasDown) btnDownSince = now;
+  if (!down) btnDownSince = now;
+  btnWasDown = down;
+  if (down && now - btnDownSince > 3000) { btnDownSince = now; return true; }
+  return false;
+}
 void drawIntro() {
   if (!displayDirty) return; displayDirty = false;
   tft.fillScreen(GC9A01A_BLACK);
@@ -111,7 +137,7 @@ void drawHUD() {
   snprintf(buf, sizeof(buf), "Best %d", best);
   centerText(buf, 82, 1, GC9A01A_DARKGREY);
   if (statusMsg.length() > 0) centerText(statusMsg.c_str(), 110, 1, GC9A01A_ORANGE);
-  centerText("EncSW = exit", 200, 1, GC9A01A_DARKGREY);
+  centerText("EncSW = exit", 180, 1, GC9A01A_DARKGREY);
 }
 
 int pos[4], target[4], dirv[4];
