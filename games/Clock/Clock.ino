@@ -89,22 +89,6 @@ bool connectWiFi() {
   return true;
 }
 
-// Map a 0-59 value onto a ring of arbitrary length
-int mapToRing(int value, int ring) {
-  int n = numLeds[ring];
-  return (value * n) / 60;
-}
-
-// Pick the LED on a ring closest to angle (0.0 = 12 o'clock, clockwise, 0..1)
-int ledAtAngle(int ring, float angle) {
-  int n = numLeds[ring];
-  if (n <= 0) return 0;
-  // wrap into 0..1
-  angle = angle - floor(angle);
-  int idx = (int)(angle * n + 0.5f);
-  return idx % n;
-}
-
 int ledAtAngle(int ring, float angle) {
   int n = numLeds[ring];
   if (n <= 0) return 0;
