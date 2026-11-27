@@ -105,19 +105,21 @@ int ledAtAngle(int ring, float angle) {
   return idx % n;
 }
 
+int ledAtAngle(int ring, float angle) {
+  int n = numLeds[ring];
+  if (n <= 0) return 0;
+  while (angle < 0) angle += 1.0f;
+  while (angle >= 1.0f) angle -= 1.0f;
+  int idx = (int)(angle * n + 0.5f);
+  if (idx >= n) idx = 0;
+  return idx;
+}
+
 void drawHand(float angle, CRGB color, int maxRing) {
-  // Straight radial line: on every ring from center to maxRing,
-  // light the LED whose angle is closest to the target.
+  // Solid radial line: one clear LED on every ring from center to tip
   for (int r = 0; r <= maxRing && r < NUM_RINGS - 1; r++) {
-    int n = numLeds[r];
     int pos = ledAtAngle(r, angle);
-    uint8_t scale = 70 + (r * 185) / (maxRing + 1);
-    if (scale > 255) scale = 255;
-    setRingPixel(r, pos, color.nscale8(scale));
-    // soft neighbor on wider rings so the line looks continuous
-    if (n >= 24) {
-      setRingPixel(r, (pos + 1) % n, color.nscale8(scale / 4));
-    }
+    setRingPixel(r, pos, color);
   }
 }
 
@@ -127,22 +129,22 @@ void drawHands(int h, int m, int s) {
   // Dim hour marks on the outer ring
   for (int i = 0; i < 12; i++) {
     int pos = ledAtAngle(0, i / 12.0f);
-    setRingPixel(0, pos, CRGB(16, 16, 24));
+    setRingPixel(0, pos, CRGB(12, 12, 20));
   }
 
-  // Hour — short orange line
+  // Hour — short orange
   float hourAngle = ((h % 12) * 60.0f + m) / 720.0f;
-  drawHand(hourAngle, CRGB(255, 140, 40), 3);
+  drawHand(hourAngle, CRGB(255, 120, 20), 3);
 
-  // Minute — medium cyan line
-  float minAngle = m / 60.0f;
-  drawHand(minAngle, CRGB(0, 210, 255), 5);
+  // Minute — medium cyan
+  float minAngle = (m + s / 60.0f) / 60.0f;
+  drawHand(minAngle, CRGB(0, 180, 255), 5);
 
-  // Second — full red line
+  // Second — full red
   float secAngle = s / 60.0f;
-  drawHand(secAngle, CRGB(255, 30, 30), 7);
+  drawHand(secAngle, CRGB(255, 20, 20), 7);
 
-  leds[totalLeds - 1] = CRGB(40, 40, 50);
+  leds[totalLeds - 1] = CRGB(60, 60, 70);
   FastLED.show();
 }
 
