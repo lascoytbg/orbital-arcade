@@ -1,4 +1,5 @@
 /**
+#include <math.h>
  * Clock — analog clock on the LED rings
  * Outer ring (60) = seconds, mid ring = minutes, inner ring = hours.
  * Time comes from NTP over WiFi.
@@ -94,15 +95,29 @@ int mapToRing(int value, int ring) {
   return (value * n) / 60;
 }
 
-void drawHand(int value60, CRGB color, int maxRing) {
-  // Line from center out to maxRing at the given 0-59 position
+// Pick the LED on a ring closest to angle (0.0 = 12 o'clock, clockwise, 0..1)
+int ledAtAngle(int ring, float angle) {
+  int n = numLeds[ring];
+  if (n <= 0) return 0;
+  // wrap into 0..1
+  angle = angle - floor(angle);
+  int idx = (int)(angle * n + 0.5f);
+  return idx % n;
+}
+
+void drawHand(float angle, CRGB color, int maxRing) {
+  // Straight radial line: on every ring from center to maxRing,
+  // light the LED whose angle is closest to the target.
   for (int r = 0; r <= maxRing && r < NUM_RINGS - 1; r++) {
     int n = numLeds[r];
-    int pos = (value60 * n) / 60;
-    // fade toward the center
-    uint8_t scale = 80 + (r * 175) / (maxRing + 1);
+    int pos = ledAtAngle(r, angle);
+    uint8_t scale = 70 + (r * 185) / (maxRing + 1);
     if (scale > 255) scale = 255;
     setRingPixel(r, pos, color.nscale8(scale));
+    // soft neighbor on wider rings so the line looks continuous
+    if (n >= 24) {
+      setRingPixel(r, (pos + 1) % n, color.nscale8(scale / 4));
+    }
   }
 }
 
@@ -111,19 +126,21 @@ void drawHands(int h, int m, int s) {
 
   // Dim hour marks on the outer ring
   for (int i = 0; i < 12; i++) {
-    int pos = (i * numLeds[0]) / 12;
+    int pos = ledAtAngle(0, i / 12.0f);
     setRingPixel(0, pos, CRGB(16, 16, 24));
   }
 
-  // Hour hand — short, orange
-  int hourVal = (h % 12) * 5 + m / 12;
-  drawHand(hourVal, CRGB(255, 140, 40), 3);
+  // Hour — short orange line
+  float hourAngle = ((h % 12) * 60.0f + m) / 720.0f;
+  drawHand(hourAngle, CRGB(255, 140, 40), 3);
 
-  // Minute hand — medium, cyan
-  drawHand(m, CRGB(0, 210, 255), 5);
+  // Minute — medium cyan line
+  float minAngle = m / 60.0f;
+  drawHand(minAngle, CRGB(0, 210, 255), 5);
 
-  // Second hand — full length, red
-  drawHand(s, CRGB(255, 30, 30), 7);
+  // Second — full red line
+  float secAngle = s / 60.0f;
+  drawHand(secAngle, CRGB(255, 30, 30), 7);
 
   leds[totalLeds - 1] = CRGB(40, 40, 50);
   FastLED.show();
@@ -139,7 +156,7 @@ void drawTime(int h, int m, int s, int day, int mon, int year) {
   centerText(buf, 70, 4, GC9A01A_WHITE);
   snprintf(buf, sizeof(buf), "%02d", s);
   centerText(buf, 120, 2, GC9A01A_RED);
-  snprintf(buf, sizeof(buf), "%02d%02d%04d", day, mon, year);
+  snprintf(buf, sizeof(buf), "%02d/%02d/%04d", day, mon, year);
   centerText(buf, 160, 2, GC9A01A_CYAN);
 }
 
