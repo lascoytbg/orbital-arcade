@@ -99,9 +99,21 @@ int ledAtAngle(int ring, float angle) {
   return idx;
 }
 
-void drawHand(float angle, CRGB color, int maxRing) {
-  // Solid radial line: one clear LED on every ring from center to tip
-  for (int r = 0; r <= maxRing && r < NUM_RINGS - 1; r++) {
+int ledAtAngle(int ring, float angle) {
+  int n = numLeds[ring];
+  if (n <= 0) return 0;
+  while (angle < 0) angle += 1.0f;
+  while (angle >= 1.0f) angle -= 1.0f;
+  int idx = (int)(angle * n + 0.5f);
+  if (idx >= n) idx = 0;
+  return idx;
+}
+
+// Draw a hand from the center out to outerLimit.
+// Rings are numbered 0 = outermost. Center is ring 7.
+// outerLimit 0 = full length (seconds), 2 = minutes, 3 = hours.
+void drawHand(float angle, CRGB color, int outerLimit) {
+  for (int r = 7; r >= outerLimit; r--) {
     int pos = ledAtAngle(r, angle);
     setRingPixel(r, pos, color);
   }
@@ -116,17 +128,17 @@ void drawHands(int h, int m, int s) {
     setRingPixel(0, pos, CRGB(12, 12, 20));
   }
 
-  // Hour — short orange
+  // Hour — from center out to ring 3, orange
   float hourAngle = ((h % 12) * 60.0f + m) / 720.0f;
   drawHand(hourAngle, CRGB(255, 120, 20), 3);
 
-  // Minute — medium cyan
+  // Minute — from center out to ring 2, cyan
   float minAngle = (m + s / 60.0f) / 60.0f;
-  drawHand(minAngle, CRGB(0, 180, 255), 5);
+  drawHand(minAngle, CRGB(0, 180, 255), 2);
 
-  // Second — full red
+  // Second — from center out to outer ring, red
   float secAngle = s / 60.0f;
-  drawHand(secAngle, CRGB(255, 20, 20), 7);
+  drawHand(secAngle, CRGB(255, 20, 20), 0);
 
   leds[totalLeds - 1] = CRGB(60, 60, 70);
   FastLED.show();
