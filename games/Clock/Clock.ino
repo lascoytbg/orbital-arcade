@@ -94,50 +94,53 @@ int mapToRing(int value, int ring) {
   return (value * n) / 60;
 }
 
+void drawHand(int value60, CRGB color, int maxRing) {
+  // Line from center out to maxRing at the given 0-59 position
+  for (int r = 0; r <= maxRing && r < NUM_RINGS - 1; r++) {
+    int n = numLeds[r];
+    int pos = (value60 * n) / 60;
+    // fade toward the center
+    uint8_t scale = 80 + (r * 175) / (maxRing + 1);
+    if (scale > 255) scale = 255;
+    setRingPixel(r, pos, color.nscale8(scale));
+  }
+}
+
 void drawHands(int h, int m, int s) {
   FastLED.clear();
 
   // Dim hour marks on the outer ring
   for (int i = 0; i < 12; i++) {
-    int pos = (i * numLeds[SEC_RING]) / 12;
-    setRingPixel(SEC_RING, pos, CRGB(18, 18, 28));
+    int pos = (i * numLeds[0]) / 12;
+    setRingPixel(0, pos, CRGB(16, 16, 24));
   }
 
-  // Second hand: full line from center to the outer ring
-  int secPos60 = s;  // 0-59 on the 60-LED ring
-  for (int r = 0; r < NUM_RINGS - 1; r++) {
-    int n = numLeds[r];
-    int pos = (secPos60 * n) / 60;
-    uint8_t v = 40 + r * 25;
-    if (v > 220) v = 220;
-    setRingPixel(r, pos, CRGB(v, 10, 10));
-  }
+  // Hour hand — short, orange
+  int hourVal = (h % 12) * 5 + m / 12;
+  drawHand(hourVal, CRGB(255, 140, 40), 3);
 
-  // Minute hand: single cyan dot on the mid ring
-  int minPos = (m * numLeds[MIN_RING]) / 60;
-  setRingPixel(MIN_RING, minPos, CRGB(0, 220, 255));
+  // Minute hand — medium, cyan
+  drawHand(m, CRGB(0, 210, 255), 5);
 
-  // Hour hand: single orange dot on the inner ring
-  int hourVal = (h % 12) * 5 + m / 12;  // 0-59 style
-  int hourPos = (hourVal * numLeds[HOUR_RING]) / 60;
-  setRingPixel(HOUR_RING, hourPos, CRGB(255, 150, 40));
+  // Second hand — full length, red
+  drawHand(s, CRGB(255, 30, 30), 7);
 
-  // Soft center
-  leds[totalLeds - 1] = CRGB(50, 40, 40);
-
+  leds[totalLeds - 1] = CRGB(40, 40, 50);
   FastLED.show();
 }
 
-void drawTime(int h, int m, int s) {
+void drawTime(int h, int m, int s, int day, int mon, int year) {
   static int lastMin = -1;
   if (m == lastMin) return;
   lastMin = m;
   tft.fillScreen(GC9A01A_BLACK);
-  char buf[16];
+  char buf[20];
   snprintf(buf, sizeof(buf), "%02d:%02d", h, m);
-  centerText(buf, 95, 4, GC9A01A_WHITE);
+  centerText(buf, 70, 4, GC9A01A_WHITE);
   snprintf(buf, sizeof(buf), "%02d", s);
-  centerText(buf, 145, 2, GC9A01A_RED);
+  centerText(buf, 120, 2, GC9A01A_RED);
+  snprintf(buf, sizeof(buf), "%02d%02d%04d", day, mon, year);
+  centerText(buf, 160, 2, GC9A01A_CYAN);
 }
 
 void setup() {
@@ -163,6 +166,6 @@ void loop() {
   int m = timeinfo.tm_min;
   int s = timeinfo.tm_sec;
   drawHands(h, m, s);
-  drawTime(h, m, s);
+  drawTime(h, m, s, timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
   delay(50);
 }
