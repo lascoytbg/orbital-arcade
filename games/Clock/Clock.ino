@@ -238,10 +238,13 @@ void drawClock(int h, int m, int s) {
   FastLED.clear();
   for (int i = 0; i < 12; i++) {
     int p0 = (i * 5) % 60;
-    int p1 = (i * numLeds[1]) / 12;
     CRGB tick = CHSV(128 + baseHue, 255, (i == 0) ? 200 : 140);
     setRingPixel(0, p0, tick);
-    setRingPixel(1, p1, tick.nscale8(50));
+    // inner ring: only 12, 3, 6, 9
+    if (i % 3 == 0) {
+      int p1 = (i * numLeds[1]) / 12;
+      setRingPixel(1, p1, tick.nscale8(50));
+    }
   }
   int hourVal = (h % 12) * 5 + m / 12;
   setRingPixel(3, mapToRing(hourVal, 3), CHSV(20 + baseHue, 255, 220));
