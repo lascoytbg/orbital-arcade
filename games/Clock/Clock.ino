@@ -97,28 +97,33 @@ int mapToRing(int value, int ring) {
 void drawHands(int h, int m, int s) {
   FastLED.clear();
 
-  // Hour marks on the outer ring (dim)
+  // Dim hour marks on the outer ring
   for (int i = 0; i < 12; i++) {
     int pos = (i * numLeds[SEC_RING]) / 12;
-    setRingPixel(SEC_RING, pos, CRGB(20, 20, 30));
+    setRingPixel(SEC_RING, pos, CRGB(18, 18, 28));
   }
 
-  // Hour hand — short, warm
-  int hourPos = mapToRing((h % 12) * 5 + m / 12, HOUR_RING);
-  setRingPixel(HOUR_RING, hourPos, CRGB(255, 140, 40));
-  setRingPixel(HOUR_RING, (hourPos - 1 + numLeds[HOUR_RING]) % numLeds[HOUR_RING], CRGB(120, 60, 10));
+  // Second hand: full line from center to the outer ring
+  int secPos60 = s;  // 0-59 on the 60-LED ring
+  for (int r = 0; r < NUM_RINGS - 1; r++) {
+    int n = numLeds[r];
+    int pos = (secPos60 * n) / 60;
+    uint8_t v = 40 + r * 25;
+    if (v > 220) v = 220;
+    setRingPixel(r, pos, CRGB(v, 10, 10));
+  }
 
-  // Minute hand — medium, cyan
-  int minPos = mapToRing(m, MIN_RING);
+  // Minute hand: single cyan dot on the mid ring
+  int minPos = (m * numLeds[MIN_RING]) / 60;
   setRingPixel(MIN_RING, minPos, CRGB(0, 220, 255));
-  setRingPixel(MIN_RING, (minPos - 1 + numLeds[MIN_RING]) % numLeds[MIN_RING], CRGB(0, 80, 100));
 
-  // Second hand — outer ring, bright red
-  int secPos = mapToRing(s, SEC_RING);
-  setRingPixel(SEC_RING, secPos, CRGB(255, 30, 30));
+  // Hour hand: single orange dot on the inner ring
+  int hourVal = (h % 12) * 5 + m / 12;  // 0-59 style
+  int hourPos = (hourVal * numLeds[HOUR_RING]) / 60;
+  setRingPixel(HOUR_RING, hourPos, CRGB(255, 150, 40));
 
-  // Center LED as a soft hub
-  leds[totalLeds - 1] = CRGB(40, 40, 60);
+  // Soft center
+  leds[totalLeds - 1] = CRGB(50, 40, 40);
 
   FastLED.show();
 }
