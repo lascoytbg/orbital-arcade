@@ -123,7 +123,7 @@ Each sketch lives in its own folder:
   - Encoder shifts the hue of all elements together
   - Play button cycles 5 brightness levels (10 / 25 / 40 / 70 / 110)
   - Date on the TFT as DD/MM/YYYY
-  - Set `WIFI_SSID`, `WIFI_PASS`, and `TZ_STRING` before upload
+  - If WiFi is not set or fails, the board opens hotspot **Orbital-Clock** (open). Connect and open http://192.168.4.1 to set SSID, password, and timezone. Settings are saved and the board restarts.
 - **HardwareTest** (`games/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
 - **EncoderTest** (`games/EncoderTest/`) — shows the encoder count and raw CLK / DT / SW levels. Use this to check the encoder and the GPIO 34/35 pull-ups.
 - **Orbital** (`games/Orbital/`) — classic timing game on the 60/40/24 rings. A cursor spins; press the button when it lands on the target. Encoder reverses direction.
