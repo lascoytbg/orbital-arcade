@@ -155,11 +155,9 @@ void drawTime(int h, int m, int s, int day, int mon, int year) {
   tft.fillScreen(GC9A01A_BLACK);
   char buf[20];
   snprintf(buf, sizeof(buf), "%02d:%02d", h, m);
-  centerText(buf, 70, 4, GC9A01A_WHITE);
-  snprintf(buf, sizeof(buf), "%02d", s);
-  centerText(buf, 120, 2, GC9A01A_RED);
+  centerText(buf, 85, 4, GC9A01A_WHITE);
   snprintf(buf, sizeof(buf), "%02d/%02d/%04d", day, mon, year);
-  centerText(buf, 160, 2, GC9A01A_CYAN);
+  centerText(buf, 140, 2, GC9A01A_CYAN);
 }
 
 void setup() {
