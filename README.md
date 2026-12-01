@@ -156,6 +156,22 @@ GPIO 34 and 35 are input-only and have no internal pull-ups. For reliable CLK / 
 
 This matches the classic RC + diode encoder filter.
 
+
+## Construction
+
+Files for the physical build live in `construction/`.
+
+- **Schematic_Orbital-Arcade-Machine_2026-11-30.pdf** — wiring schematic for the arcade machine.
+- **arcade_obsession_cabinet_plans.pdf** — cabinet plans for the Arcade Obsession enclosure.
+- **cabinet_base.blend** — Blender model of the cabinet base.
+- **photos/** — build and demo photos:
+  - `01-desk-setup.jpg` — cabinet next to the laptop during development
+  - `02-matrix-top.jpg` — top view of the 241-LED ring matrix
+  - `03-display-lens.jpg` — close-up of the round display lens
+  - `04-cabinet-front.jpg` — front of the finished cabinet
+  - `05-matrix-controls.jpg` — rings with encoder, play button, and display
+  - `06-display-radial-sync.jpg` — display showing Radial Sync
+
 ## LED matrix
 Outer → center: **60, 48, 40, 32, 24, 16, 12, 8, 1** (total 241).  
 Classic Orbital timing mode is locked to the **60 / 40 / 24** rings.  
