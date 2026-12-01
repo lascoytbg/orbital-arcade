@@ -1,19 +1,8 @@
 # Orbital Arcade
 
-ESP32 multi-mode arcade machine built around a **241-LED concentric WS2812 matrix** (rings: 60 / 48 / 40 / 32 / 24 / 16 / 12 / 8 / 1), a **1.28" round 240×240 GC9A01 TFT** in the center, a single play button, a rotary encoder, and **YM3812 (OPL2)** audio.
+ESP32 multi-mode arcade machine built around a **241-LED concentric WS2812 matrix** (rings: 60 / 48 / 40 / 32 / 24 / 16 / 12 / 8 / 1), a **1.28\" round 240×240 GC9A01 TFT** in the center, a single play button, a rotary encoder, and **YM3812 (OPL2)** audio.
 
-## Hardware
-- ESP32 WROOM-32 / NODEMCU-ESP32 DEVKIT1 (30-pin)
-- 241-LED circular WS2812 matrix
-- 1.28" IPS round TFT (GC9A01)
-- Rotary encoder (CLK / DT / SW)
-- Single play button
-- Cheerful Electronics OPL2 Audio Board (YM3812) — **optional**
-- Piezo buzzer / speaker
-- SD card reader (SPI, shared bus with TFT)
-
-
-## BOM (short)
+## 2. BOM
 
 | Part | Qty | Notes | Where to buy |
 |------|-----|-------|--------------|
@@ -37,6 +26,43 @@ ESP32 multi-mode arcade machine built around a **241-LED concentric WS2812 matri
 | 5 V supply, ≥2 A | 1 | LEDs need real current. USB alone is usually not enough. Boost the pack to 5 V if the charger only outputs cell voltage. | any |
 
 Prices and stock change. Search links stay valid longer than product pages.
+
+## 3. Construction
+
+Files for the physical build live in `construction/`.
+
+- **Schematic_Orbital-Arcade-Machine_2026-11-30.pdf** — wiring schematic for the arcade machine.
+- **arcade_obsession_cabinet_plans.pdf** — cabinet plans for the Arcade Obsession enclosure.
+- **cabinet_base.blend** — Blender model of the cabinet base.
+- **3dprint/** — printable parts for the cabinet:
+  - `simple_legs.blend` — Blender source for the simple legs
+  - `simple_legs_leg.stl` — leg
+  - `simple_legs_cap.stl` — leg cap
+- **photos/** — build and demo photos:
+  - `01-desk-setup.jpg` — cabinet next to the laptop during development
+  - `02-matrix-top.jpg` — top view of the 241-LED ring matrix
+  - `03-display-lens.jpg` — close-up of the round display lens
+  - `04-cabinet-front.jpg` — front of the finished cabinet
+  - `05-matrix-controls.jpg` — rings with encoder, play button, and display
+  - `06-display-radial-sync.jpg` — display showing Radial Sync
+
+## 4. Electronics
+
+### Hardware
+- ESP32 WROOM-32 / NODEMCU-ESP32 DEVKIT1 (30-pin)
+- 241-LED circular WS2812 matrix
+- 1.28\" IPS round TFT (GC9A01)
+- Rotary encoder (CLK / DT / SW)
+- Single play button
+- Cheerful Electronics OPL2 Audio Board (YM3812) — **optional**
+- Piezo buzzer / speaker
+- SD card reader (SPI, shared bus with TFT)
+
+## LED matrix
+Outer → center: **60, 48, 40, 32, 24, 16, 12, 8, 1** (total 241).  
+Classic Orbital timing mode is locked to the **60 / 40 / 24** rings.  
+Obsession uses every ring except the single center LED.
+
 
 ## Display note (important)
 The **GC9A01 is SPI-only**. It does not support I2C.
@@ -107,7 +133,18 @@ Both devices share MOSI (23) and SCK (18). Only CS lines differ.
 | SCK | 18 |
 | CS | 13 |
 
-## Sketches
+### Encoder debounce (recommended)
+
+GPIO 34 and 35 are input-only and have no internal pull-ups. For reliable CLK / DT / SW:
+
+- 10 kΩ pull-up to 3.3 V on each of A, B, and SW
+- 10 kΩ series resistor on each line
+- 1N4148 diode across each series resistor (cathode toward the encoder)
+- 10 nF capacitor to GND on the MCU side of each line
+
+This matches the classic RC + diode encoder filter.
+
+## 5. Sketches
 
 ### Games (`games/`)
 - **Arcade** (`games/Arcade/`) — all playable games in one sketch with a rotary-encoder menu. Encoder scrolls, button launches, encoder button returns to the menu.
@@ -145,47 +182,14 @@ Both devices share MOSI (23) and SCK (18). Only CS lines differ.
 - **HardwareTest** (`test/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
 - **EncoderTest** (`test/EncoderTest/`) — shows the encoder count and raw CLK / DT / SW levels. Use this to check the encoder and the GPIO 34/35 pull-ups.
 
-### Encoder debounce (recommended)
+## 6. Libraries and status
 
-GPIO 34 and 35 are input-only and have no internal pull-ups. For reliable CLK / DT / SW:
-
-- 10 kΩ pull-up to 3.3 V on each of A, B, and SW
-- 10 kΩ series resistor on each line
-- 1N4148 diode across each series resistor (cathode toward the encoder)
-- 10 nF capacitor to GND on the MCU side of each line
-
-This matches the classic RC + diode encoder filter.
-
-
-## Construction
-
-Files for the physical build live in `construction/`.
-
-- **Schematic_Orbital-Arcade-Machine_2026-11-30.pdf** — wiring schematic for the arcade machine.
-- **arcade_obsession_cabinet_plans.pdf** — cabinet plans for the Arcade Obsession enclosure.
-- **cabinet_base.blend** — Blender model of the cabinet base.
-- **3dprint/** — printable parts for the cabinet:
-  - `simple_legs.blend` — Blender source for the simple legs
-  - `simple_legs_leg.stl` — leg
-  - `simple_legs_cap.stl` — leg cap
-- **photos/** — build and demo photos:
-  - `01-desk-setup.jpg` — cabinet next to the laptop during development
-  - `02-matrix-top.jpg` — top view of the 241-LED ring matrix
-  - `03-display-lens.jpg` — close-up of the round display lens
-  - `04-cabinet-front.jpg` — front of the finished cabinet
-  - `05-matrix-controls.jpg` — rings with encoder, play button, and display
-  - `06-display-radial-sync.jpg` — display showing Radial Sync
-
-## LED matrix
-Outer → center: **60, 48, 40, 32, 24, 16, 12, 8, 1** (total 241).  
-Classic Orbital timing mode is locked to the **60 / 40 / 24** rings.  
-Obsession uses every ring except the single center LED.
-
-## Libraries
+### Libraries
 - FastLED
 - Adafruit GFX + Adafruit GC9A01A
 - SD / SPI (for card access)
 - ArduinoOPL2 (optional)
+- WiFi / WebServer / Preferences (Clock setup page)
 
-## Status
-Standalone game sketches are playable for mechanic testing. The combined Arcade sketch is ready for multi-game testing.
+### Status
+Standalone game sketches are playable for mechanic testing. The combined Arcade sketch is ready for multi-game testing. Clock, Jukebox, and the generated music sketches are in their own folders.
