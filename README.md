@@ -18,7 +18,10 @@ The machine was built on-site at **Sofia Game Jam 2026** in 48 hours. The projec
 | Micro SD SPI reader module | 1 | Shared SPI with the TFT. Prefer a module with its own 3.3 V regulator. | [Amazon](https://www.amazon.com/dp/B07BJ2P6X6) |
 | Micro SD card (FAT32, ≤32 GB) | 1 | For Jukebox `.VGM` / `.IMF` files. | any |
 | Cheerful Electronics OPL2 Audio Board (YM3812) | 1 | Optional. Shift-register interface. | [Tindie](https://www.tindie.com/products/cheerful/opl2-audio-board/) · [Lectronz](https://lectronz.com/products/opl2-audio-board) · [cheerful.nl](https://www.cheerful.nl/) |
-| 10k resistors | 2 | Pull-ups for encoder DT (GPIO 34) and SW (GPIO 35). | any |
+| 10k resistors | 3 | Optional. Pull-ups for encoder A/B/SW (GPIO 34/33/35). | any |
+| 10k series resistors | 3 | Optional. Encoder debounce, one per line. | any |
+| 1N4148 diodes | 3 | Optional. Across each series resistor, cathode toward the encoder. | any |
+| 10 nF capacitors | 3 | Optional. To GND on the MCU side of each encoder line. | any |
 | USB-C battery charger (TP4056, with protection) | 1 | Charges the cells from USB-C. Use a board with DW01/8205 protection. | [Amazon](https://www.amazon.com/s?k=TP4056+USB-C+charger+protection) · [AliExpress](https://www.aliexpress.com/w/wholesale-tp4056-type-c.html) |
 | 18650 Li-ion cells | 2 | Matched cells, wired in parallel (1S2P). | [Amazon](https://www.amazon.com/s?k=18650+li-ion+battery) |
 | Dual 18650 holder, parallel | 1 | Two-slot holder with wires, parallel wiring. | [Amazon](https://www.amazon.com/s?k=18650+dual+holder+parallel) · [AliExpress](https://www.aliexpress.com/w/wholesale-18650-dual-holder-parallel.html) |
