@@ -108,26 +108,9 @@ Both devices share MOSI (23) and SCK (18). Only CS lines differ.
 | CS | 13 |
 
 ## Sketches
-Each sketch lives in its own folder:
 
-### Combined
-- **Arcade** (`games/Arcade/`) — all playable games in one sketch with a rotary-encoder menu. Encoder scrolls, button launches, encoder button returns to the menu. Jukebox is excluded for now.
-
-### Games
-- **Clock** (`games/Clock/`) — analog clock on the rings, time from NTP over WiFi.
-  - Outer ring: hour ticks + seconds (red)
-  - Ring 1: same ticks at ~20% brightness
-  - Ring 2: minutes (blue)
-  - Ring 3: hours (orange)
-  - Ticks: cyan
-  - Encoder shifts the hue of all elements together
-  - Play button cycles 5 brightness levels (10 / 25 / 40 / 70 / 110)
-  - Date on the TFT as DD/MM/YYYY
-  - Settings page stays up on the home WiFi. The local IP is shown on the round display (and briefly after connect). Open http://<that-ip> to change WiFi, timezone, and the alarm.
-  - If WiFi is not set or fails, or you hold the play button for 3 s, the board opens hotspot **Orbital-Clock** (open) at http://192.168.4.1.
-  - Alarm: set hour/minute, on/off, and a tone (gong, short chime, ring, beep, siren). Shown under the date. Tones play on the YM3812. Press the play button to stop it.
-- **HardwareTest** (`games/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
-- **EncoderTest** (`games/EncoderTest/`) — shows the encoder count and raw CLK / DT / SW levels. Use this to check the encoder and the GPIO 34/35 pull-ups.
+### Games (`games/`)
+- **Arcade** (`games/Arcade/`) — all playable games in one sketch with a rotary-encoder menu. Encoder scrolls, button launches, encoder button returns to the menu.
 - **Orbital** (`games/Orbital/`) — classic timing game on the 60/40/24 rings. A cursor spins; press the button when it lands on the target. Encoder reverses direction.
 - **Obsession** (`games/Obsession/`) — timing game on every ring except the center. A colored comet spins; press when it hits the random planet. The planet takes your color. Reach the center to finish. Same scoring as Orbital. Comet color changes each new game. OPL2 sound effects.
 - **RadialSync** (`games/RadialSync/`) — several rings move at once. Press when most of them are aligned on their targets. Encoder reverses one ring.
@@ -136,16 +119,31 @@ Each sketch lives in its own folder:
 - **PhaseLock** (`games/PhaseLock/`) — rings spin at different speeds. Press when their relative phases line up. Encoder tweaks one ring’s speed.
 - **ColorMemory** (`games/ColorMemory/`) — rings flash a color pattern. Remember the special ring, then select it with the encoder and confirm with the button.
 - **GravityWell** (`games/GravityWell/`) — a particle orbits the outer ring. Timed button presses pull it inward; mistimed presses push it back. Encoder adjusts the timing window.
-- **Jukebox** (`games/Jukebox/`) — plays `.VGM` / `.DRO` / `.IMF` files from the SD card. Button advances the track; rings visualize the music.
 
-### Generated music (from Interfacing YMF chat)
-- **CatchyArcade** (`games/CatchyArcade/`) — short looping arcade theme.
-- **ClassicArcade** (`games/ClassicArcade/`) — classic arcade style with a drums-like feel.
-- **SciFiLead** (`games/SciFiLead/`) — sci-fi lead melody.
-- **BossBattle** (`games/BossBattle/`) — heavier boss-battle theme.
+### Music (`music/`)
+- **Jukebox** (`music/Jukebox/`) — plays `.VGM` / `.DRO` / `.IMF` files from the SD card. Button advances the track; rings visualize the music.
+- **CatchyArcade** (`music/CatchyArcade/`) — short looping arcade theme.
+- **ClassicArcade** (`music/ClassicArcade/`) — classic arcade style with a drums-like feel.
+- **SciFiLead** (`music/SciFiLead/`) — sci-fi lead melody.
+- **BossBattle** (`music/BossBattle/`) — heavier boss-battle theme.
 
-Shared pin definitions are in `pins.h`.
+### Misc (`misc/`)
+- **Clock** (`misc/Clock/`) — analog clock on the rings, time from NTP over WiFi.
+  - Outer ring: hour ticks + seconds (red)
+  - Ring 1: ticks at 12 / 3 / 6 / 9
+  - Ring 2: minutes (blue), fill at half brightness with a full-bright tip
+  - Ring 3: hours (orange), single dot
+  - Ticks: cyan
+  - Encoder shifts the hue of all elements together
+  - Play button cycles 5 brightness levels (10 / 25 / 40 / 70 / 110)
+  - Date on the TFT as DD/MM/YYYY, local IP shown under the alarm line
+  - Settings page stays up on the home WiFi at `http://<local-ip>`. WiFi save restarts; alarm Set applies immediately.
+  - Alarm: hour/minute, on/off, and a tone (gong, short chime, ring, beep, siren) on the YM3812. Press the play button to stop it.
+  - If WiFi is not set or fails, or you hold the play button for 3 s, the board opens hotspot **Orbital-Clock** (open) at http://192.168.4.1.
 
+### Test (`test/`)
+- **HardwareTest** (`test/HardwareTest/`) — cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
+- **EncoderTest** (`test/EncoderTest/`) — shows the encoder count and raw CLK / DT / SW levels. Use this to check the encoder and the GPIO 34/35 pull-ups.
 
 ### Encoder debounce (recommended)
 
