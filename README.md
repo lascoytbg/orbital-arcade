@@ -58,20 +58,20 @@ Files for the physical build live in `construction/`.
 - Piezo buzzer / speaker
 - SD card reader (SPI, shared bus with TFT)
 
-## LED matrix
+### LED matrix
 Outer → center: **60, 48, 40, 32, 24, 16, 12, 8, 1** (total 241).  
 Classic Orbital timing mode is locked to the **60 / 40 / 24** rings.  
 Obsession uses every ring except the single center LED.
 
 
-## Display note (important)
+### Display note (important)
 The **GC9A01 is SPI-only**. It does not support I2C.
 
 Many modules label the SPI pins as **SDA** and **SCL**, which makes them look like I2C devices. They are still SPI:
 - **SDA** = SPI data (MOSI)
 - **SCL** = SPI clock (SCK)
 
-## Full pinout
+### Full pinout
 | Function | GPIO | Notes |
 |----------|------|-------|
 | TFT CS | 5 | |
