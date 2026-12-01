@@ -164,6 +164,10 @@ Files for the physical build live in `construction/`.
 - **Schematic_Orbital-Arcade-Machine_2026-11-30.pdf** — wiring schematic for the arcade machine.
 - **arcade_obsession_cabinet_plans.pdf** — cabinet plans for the Arcade Obsession enclosure.
 - **cabinet_base.blend** — Blender model of the cabinet base.
+- **3dprint/** — printable parts for the cabinet:
+  - `simple_legs.blend` — Blender source for the simple legs
+  - `simple_legs_leg.stl` — leg
+  - `simple_legs_cap.stl` — leg cap
 - **photos/** — build and demo photos:
   - `01-desk-setup.jpg` — cabinet next to the laptop during development
   - `02-matrix-top.jpg` — top view of the 241-LED ring matrix
