@@ -15,6 +15,8 @@
 #include <Adafruit_GC9A01A.h>
 #include <SPI.h>
 #include <SD.h>
+#include <Button2.h>
+#include <Rotary.h>
 #include "opl2_optional.h"
 
 #define TFT_CS   5
@@ -24,8 +26,8 @@
 
 #define LED_PIN      27
 #define BUTTON_PIN   32
-#define ENCODER_CLK  33
-#define ENCODER_DT   34
+#define ENCODER_CLK  34
+#define ENCODER_DT   33
 #define ENCODER_SW   35
 #define BUZZER_PIN   25
 
@@ -38,6 +40,10 @@ const int totalLeds = 241;
 const int NUM_RINGS = 9;
 
 CRGB leds[totalLeds];
+
+Button2 playBtn;
+Button2 encBtn;
+Rotary rotary;
 Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
 
 #define MAX_TRACKS 20
@@ -98,16 +104,6 @@ void centerText(const char *str, int y, uint8_t size, uint16_t color) {
   if (x < 20) x = 20;
   tft.setCursor(x, y);
   tft.print(str);
-}
-
-int readEncoder() {
-  int clk = digitalRead(ENCODER_CLK);
-  int dt  = digitalRead(ENCODER_DT);
-  int state = (clk << 1) | dt;
-  int idx = (lastEncState << 2) | state;
-  int delta = encTable[idx & 0x0F];
-  lastEncState = state;
-  return delta;
 }
 
 void deselectTFT() {
@@ -471,6 +467,22 @@ void updateVisualizer() {
   FastLED.show();
 }
 
+
+void onPlayClick(Button2& b) {
+  if (!sdOk) {
+    retrySd();
+  } else if (trackCount > 0) {
+    currentTrack = (currentTrack + 1) % trackCount;
+    playCurrent();
+  }
+}
+
+void onEncClick(Button2& b) {
+  stopPlayback();
+  statusMsg = "stopped";
+  displayDirty = true;
+}
+
 void setup() {
   Serial.begin(115200);
 
@@ -484,17 +496,20 @@ void setup() {
   FastLED.clear();
   FastLED.show();
 
-  pinMode(BUTTON_PIN, INPUT_PULLUP);
-  pinMode(ENCODER_SW, INPUT);
   pinMode(ENCODER_CLK, INPUT_PULLUP);
-  pinMode(ENCODER_DT, INPUT_PULLUP);
+  pinMode(ENCODER_DT, INPUT);
+  pinMode(ENCODER_SW, INPUT);
+  playBtn.begin(BUTTON_PIN);
+  playBtn.setClickHandler(onPlayClick);
+  encBtn.begin(ENCODER_SW);
+  encBtn.setClickHandler(onEncClick);
+  rotary.begin(ENCODER_CLK, ENCODER_DT, 1);
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(TFT_CS, OUTPUT);
   pinMode(SD_CS, OUTPUT);
   digitalWrite(TFT_CS, HIGH);
   digitalWrite(SD_CS, HIGH);
 
-  lastEncState = (digitalRead(ENCODER_CLK) << 1) | digitalRead(ENCODER_DT);
 
   if (initSd())
     scanTracks();
@@ -512,31 +527,16 @@ void setup() {
 void loop() {
   unsigned long now = millis();
 
-  int delta = readEncoder();
-  if (delta != 0)
-    volume = constrain(volume + delta, 0, 15);
+  playBtn.loop();
+  encBtn.loop();
 
-  if (digitalRead(BUTTON_PIN) == LOW && now - lastBtn > 500) {
-    lastBtn = now;
-    if (!sdOk) {
-      retrySd();
-    } else if (trackCount > 0) {
-      currentTrack = (currentTrack + 1) % trackCount;
-      playCurrent();
-    }
-  }
-
-  static int encLowCount = 0;
-  if (digitalRead(ENCODER_SW) == LOW) {
-    encLowCount++;
-    if (encLowCount > 8 && now - lastEncSw > 600) {
-      lastEncSw = now;
-      stopPlayback();
-      statusMsg = "stopped";
-      displayDirty = true;
-    }
-  } else {
-    encLowCount = 0;
+  rotary.loop();
+  int pos = rotary.getPosition();
+  static int lastPos = 0;
+  if (pos != lastPos) {
+    volume = constrain(volume + (pos - lastPos), 0, 15);
+    lastPos = pos;
+    displayDirty = true;
   }
 
   if (fileType == FT_VGM) processVgm();
