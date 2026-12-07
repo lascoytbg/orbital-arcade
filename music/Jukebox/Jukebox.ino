@@ -57,6 +57,7 @@ bool paused = false;
 int volume = 10;
 bool displayDirty = true;
 String statusMsg = "";
+String displayTitle = "";
 bool sdOk = false;
 
 enum FileType { FT_NONE, FT_VGM, FT_IMF };
@@ -341,7 +342,11 @@ void drawUI() {
     return;
   }
 
-  String name = tracks[currentTrack >= 0 ? currentTrack : 0];
+  String name = displayTitle;
+  if (name.length() == 0 && trackCount > 0)
+    name = tracks[currentTrack >= 0 ? currentTrack : 0];
+  int slash = name.lastIndexOf('/');
+  if (slash >= 0) name = name.substring(slash + 1);
   if (name.length() > 18) name = name.substring(0, 16) + "..";
   centerText(name.c_str(), 65, 1, playing ? GC9A01A_GREEN : GC9A01A_YELLOW);
 
@@ -522,16 +527,15 @@ void processImf() {
   }
 }
 
-void printGd3() {
-  if (!vgmData || vgmSize < 0x18) return;
+String gd3Field(int want) {
+  String empty;
+  if (!vgmData || vgmSize < 0x18) return empty;
   uint32_t gd3rel = vgmData[0x14] | (vgmData[0x15]<<8) | (vgmData[0x16]<<16) | (vgmData[0x17]<<24);
-  if (gd3rel == 0) { Serial.println("No GD3 tag"); return; }
+  if (gd3rel == 0) return empty;
   uint32_t off = 0x14 + gd3rel + 12;
-  if (off >= vgmSize) return;
-  const char *labels[] = {"Track title: ", "Game: ", "System: ", "Composer: ", "Release: ", "VGM by: "};
+  if (off >= vgmSize) return empty;
   int field = 0;
-  while (field < 6 && off + 1 < vgmSize) {
-    // skip Japanese fields (odd ones after first)
+  while (field <= want && off + 1 < vgmSize) {
     String val;
     while (off + 1 < vgmSize) {
       uint16_t c = vgmData[off] | (vgmData[off+1]<<8);
@@ -539,12 +543,23 @@ void printGd3() {
       if (c == 0) break;
       if (c < 128) val += (char)c;
     }
-    if (field % 2 == 0) {
-      Serial.print(labels[field/2]);
-      Serial.println(val);
-    }
+    if (field == want) return val;
     field++;
   }
+  return empty;
+}
+
+void printGd3() {
+  const char *labels[] = {"Track title: ", "Game: ", "System: ", "Composer: "};
+  for (int i = 0; i < 4; i++) {
+    String val = gd3Field(i * 2);   // English fields
+    if (val.length()) {
+      Serial.print(labels[i]);
+      Serial.println(val);
+    }
+  }
+  String title = gd3Field(0);
+  if (title.length()) displayTitle = title;
 }
 
 void playCurrent() {
@@ -562,6 +577,11 @@ void playCurrent() {
   String lower = name;
   lower.toLowerCase();
   Serial.print("file: "); Serial.println(name);
+  displayTitle = name;
+  int slash = displayTitle.lastIndexOf('/');
+  if (slash >= 0) displayTitle = displayTitle.substring(slash + 1);
+  int dot = displayTitle.lastIndexOf('.');
+  if (dot > 0) displayTitle = displayTitle.substring(0, dot);
 
   paused = false;
   playing = true;
