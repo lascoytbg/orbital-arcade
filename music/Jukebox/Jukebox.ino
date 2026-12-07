@@ -53,6 +53,7 @@ uint32_t trackLen[MAX_TRACKS] = {0};
 int trackCount = 0;
 int currentTrack = -1;
 bool playing = false;
+bool paused = false;
 int volume = 10;
 bool displayDirty = true;
 String statusMsg = "";
@@ -167,8 +168,10 @@ void opl2Silence() {
 }
 
 void freeVgm() {
-  // Playback uses the cached buffer, so do not free it here.
-  vgmData = nullptr;
+  if (vgmData) {
+    free(vgmData);
+    vgmData = nullptr;
+  }
   vgmSize = 0;
   vgmPos = 0;
   fileType = FT_NONE;
@@ -182,8 +185,6 @@ bool loadFile(const char *path) {
   }
 
   String want = path;
-  int slash = want.lastIndexOf('/');
-  if (slash >= 0) want = want.substring(slash + 1);
   Serial.print("looking for: "); Serial.println(want);
 
   // Direct open by name. Root listing fails after the TFT has used SPI.
@@ -201,6 +202,7 @@ bool loadFile(const char *path) {
     delay(20);
     for (int i = 0; i < 2; i++) {
       const char *nm = (i == 0) ? want.c_str() : withSlash.c_str();
+      if (i == 0 && want.startsWith("/")) { /* already absolute */ }
       Serial.print("try "); Serial.println(nm);
       Serial.flush();
       f = SD.open(nm, FILE_READ);
@@ -248,28 +250,10 @@ bool loadFile(const char *path) {
   return true;
 }
 
-bool cacheEntry(File &entry, const String &name) {
-  uint32_t sz = entry.size();
-  Serial.print("found: "); Serial.print(name);
-  Serial.print(" "); Serial.print(sz); Serial.println(" bytes");
-  if (sz < 4 || sz > 200000) return false;
-  Serial.print("  heap "); Serial.println(ESP.getFreeHeap());
-  uint8_t *buf = (uint8_t*)malloc(sz);
-  if (!buf) {
-    Serial.println("  no mem, skipped");
-    return false;
-  }
-  if (entry.read(buf, sz) != sz) {
-    free(buf);
-    Serial.println("  read fail");
-    return false;
-  }
-  tracks[trackCount] = name;
-  trackBuf[trackCount] = buf;
-  trackLen[trackCount] = sz;
-  trackCount++;
-  Serial.println("  cached");
-  return true;
+void rememberTrack(const String &path) {
+  if (trackCount >= MAX_TRACKS) return;
+  tracks[trackCount++] = path;
+  Serial.print("found: "); Serial.println(path);
 }
 
 // Walk a directory and its subfolders. depth caps runaway nesting.
@@ -298,7 +282,10 @@ void scanDir(const char *path, int depth) {
       String lower = name;
       lower.toLowerCase();
       if (lower.endsWith(".vgm") || lower.endsWith(".dro") || lower.endsWith(".imf")) {
-        cacheEntry(entry, name);
+        String full = name;
+        if (String(path) != "/" && name.indexOf('/') < 0)
+          full = String(path) + "/" + name;
+        rememberTrack(full);
       }
       entry.close();
     }
@@ -307,14 +294,9 @@ void scanDir(const char *path, int depth) {
 }
 
 void scanTracks() {
-  // Drop any previous cache so a retry does not leak.
-  for (int i = 0; i < trackCount; i++) {
-    if (trackBuf[i]) { free(trackBuf[i]); trackBuf[i] = nullptr; }
-    trackLen[i] = 0;
-  }
   trackCount = 0;
   scanDir("/", 0);
-  Serial.print("cached "); Serial.print(trackCount); Serial.println(" tracks");
+  Serial.print("listed "); Serial.print(trackCount); Serial.println(" tracks");
 }
 
 void drawUI() {
@@ -345,7 +327,7 @@ void drawUI() {
   snprintf(bufs, sizeof(bufs), "%d / %d", currentTrack + 1, trackCount);
   centerText(bufs, 85, 1, GC9A01A_WHITE);
 
-  centerText(playing ? "PLAYING" : "READY", 115, 2, playing ? GC9A01A_GREEN : GC9A01A_DARKGREY);
+  centerText(playing ? "PLAYING" : (paused ? "PAUSED" : "READY"), 115, 2, playing ? GC9A01A_GREEN : (paused ? GC9A01A_YELLOW : GC9A01A_DARKGREY));
 
   if (statusMsg.length() > 0) {
     String s = statusMsg;
@@ -357,7 +339,7 @@ void drawUI() {
   centerText(bufs, 165, 1, GC9A01A_DARKGREY);
   lastShownWrites = writeCount;
 
-  centerText("Btn=start  Rot=next", 185, 1, GC9A01A_DARKGREY);
+  centerText("Btn=pause  Enc=track", 185, 1, GC9A01A_DARKGREY);
 }
 
 void updateWriteCounter() {
@@ -561,23 +543,20 @@ void playCurrent() {
   lower.toLowerCase();
   Serial.print("file: "); Serial.println(name);
 
+  paused = false;
   playing = true;
   activity = 120;
   statusMsg = "loading";
   writeCount = 0;
   displayDirty = true;
 
-  // Use the RAM cache. The card is not touched again after startup.
-  if (currentTrack < 0 || currentTrack >= trackCount || !trackBuf[currentTrack]) {
+  if (!loadFile(name.c_str())) {
     playing = false;
-    statusMsg = "no cache";
-    Serial.println("no cache");
+    Serial.print("load fail: "); Serial.println(statusMsg);
     displayDirty = true;
     return;
   }
-  vgmData = trackBuf[currentTrack];
-  vgmSize = trackLen[currentTrack];
-  Serial.print("from cache "); Serial.print(vgmSize); Serial.println(" bytes");
+  Serial.print("loaded "); Serial.print(vgmSize); Serial.println(" bytes");
 
   bool ok = false;
   if (lower.endsWith(".vgm")) {
@@ -606,8 +585,16 @@ void playCurrent() {
 
 void stopPlayback() {
   playing = false;
+  paused = false;
   freeVgm();
   opl2Silence();
+}
+
+void playNext(int dir) {
+  if (trackCount == 0) return;
+  if (currentTrack < 0) currentTrack = 0;
+  else currentTrack = (currentTrack + dir + trackCount) % trackCount;
+  playCurrent();
 }
 
 void retrySd() {
@@ -659,7 +646,22 @@ void updateVisualizer() {
 void onPlayClick(Button2& b) {
   if (!sdOk) {
     retrySd();
-  } else if (trackCount > 0) {
+    return;
+  }
+  if (trackCount == 0) return;
+  if (playing) {
+    playing = false;
+    paused = true;
+    statusMsg = "paused";
+    displayDirty = true;
+  } else if (paused) {
+    playing = true;
+    paused = false;
+    statusMsg = "PLAYING";
+    nextCmdUs = micros();
+    displayDirty = true;
+  } else {
+    if (currentTrack < 0) currentTrack = 0;
     playCurrent();
   }
 }
@@ -713,14 +715,15 @@ void loop() {
   int pos = rotary.getPosition();
   static int lastPos = 0;
   if (pos != lastPos && trackCount > 0) {
+    int dir = (pos > lastPos) ? 1 : -1;
     lastPos = pos;
-    currentTrack = (currentTrack + 1) % trackCount;
-    stopPlayback();
-    playCurrent();
+    playNext(dir);
   }
 
-  if (fileType == FT_VGM) processVgm();
-  else if (fileType == FT_IMF) processImf();
+  if (playing) {
+    if (fileType == FT_VGM) processVgm();
+    else if (fileType == FT_IMF) processImf();
+  }
 
   // When the music is dense the player is the priority.
   if (!playing || (now & 1) == 0) updateVisualizer();
