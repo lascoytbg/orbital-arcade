@@ -48,6 +48,8 @@ Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
 
 #define MAX_TRACKS 20
 String tracks[MAX_TRACKS];
+uint8_t *trackBuf[MAX_TRACKS] = {nullptr};
+uint32_t trackLen[MAX_TRACKS] = {0};
 int trackCount = 0;
 int currentTrack = -1;
 bool playing = false;
@@ -165,10 +167,8 @@ void opl2Silence() {
 }
 
 void freeVgm() {
-  if (vgmData) {
-    free(vgmData);
-    vgmData = nullptr;
-  }
+  // Playback uses the cached buffer, so do not free it here.
+  vgmData = nullptr;
   vgmSize = 0;
   vgmPos = 0;
   fileType = FT_NONE;
@@ -249,6 +249,11 @@ bool loadFile(const char *path) {
 }
 
 void scanTracks() {
+  // Drop any previous cache so a retry does not leak.
+  for (int i = 0; i < trackCount; i++) {
+    if (trackBuf[i]) { free(trackBuf[i]); trackBuf[i] = nullptr; }
+    trackLen[i] = 0;
+  }
   trackCount = 0;
   deselectTFT();
   File root = SD.open("/");
@@ -261,15 +266,29 @@ void scanTracks() {
     lower.toLowerCase();
     if (lower.endsWith(".vgm") || lower.endsWith(".dro") || lower.endsWith(".imf")) {
       if (trackCount < MAX_TRACKS) {
-        // root files: keep the bare name, drop a leading slash if present
         if (name.startsWith("/")) name = name.substring(1);
-        Serial.print("found: "); Serial.println(name);
-        tracks[trackCount++] = name;
+        uint32_t sz = entry.size();
+        Serial.print("found: "); Serial.print(name);
+        Serial.print(" "); Serial.print(sz); Serial.println(" bytes");
+        if (sz >= 4 && sz <= 200000) {
+          uint8_t *buf = (uint8_t*)malloc(sz);
+          if (buf && entry.read(buf, sz) == sz) {
+            tracks[trackCount] = name;
+            trackBuf[trackCount] = buf;
+            trackLen[trackCount] = sz;
+            trackCount++;
+            Serial.println("  cached");
+          } else {
+            if (buf) free(buf);
+            Serial.println("  cache fail");
+          }
+        }
       }
     }
     entry.close();
   }
   root.close();
+  Serial.print("cached "); Serial.print(trackCount); Serial.println(" tracks");
 }
 
 void drawUI() {
@@ -522,13 +541,17 @@ void playCurrent() {
   writeCount = 0;
   displayDirty = true;
 
-  if (!loadFile(name.c_str())) {
+  // Use the RAM cache. The card is not touched again after startup.
+  if (currentTrack < 0 || currentTrack >= trackCount || !trackBuf[currentTrack]) {
     playing = false;
-    Serial.print("load fail: "); Serial.println(statusMsg);
+    statusMsg = "no cache";
+    Serial.println("no cache");
     displayDirty = true;
     return;
   }
-  Serial.print("loaded "); Serial.print(vgmSize); Serial.println(" bytes");
+  vgmData = trackBuf[currentTrack];
+  vgmSize = trackLen[currentTrack];
+  Serial.print("from cache "); Serial.print(vgmSize); Serial.println(" bytes");
 
   bool ok = false;
   if (lower.endsWith(".vgm")) {
