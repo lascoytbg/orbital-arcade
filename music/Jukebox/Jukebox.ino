@@ -612,28 +612,31 @@ void updateVisualizer() {
   FastLED.clear();
 
   if (playing && vgmData) {
-    activity = activity * 0.94 + 6;
-    beatPhase += 0.07;
+    activity = activity * 0.92 + 4;
 
-    uint8_t bri = 40 + (activity / 2);
-    for (int r = 0; r < 3; r++)
-      fillRing(r, CHSV(160 + r * 12, 220, bri - r * 20));
+    // Radial level: busy music lights more rings, from the center out.
+    // No spinning dots — those were the annoying part.
+    float level = activity / 255.0f;          // 0..1
+    int lit = 1 + (int)(level * (NUM_RINGS - 1));
+    if (lit > NUM_RINGS) lit = NUM_RINGS;
 
-    for (int r = 3; r < 6; r++) {
-      int pos = (now / (30 + r * 3)) % numLeds[r];
-      setRingPixel(r, pos, CHSV(80 + r * 15, 255, 200));
-      setRingPixel(r, (pos + 1) % numLeds[r], CHSV(80 + r * 15, 200, 100));
+    for (int r = 0; r < NUM_RINGS; r++) {
+      // ring 8 is the center, ring 0 is the outside
+      int fromCenter = NUM_RINGS - 1 - r;
+      if (fromCenter >= lit) continue;
+      uint8_t bri = 30 + (uint8_t)(level * (180 - fromCenter * 12));
+      uint8_t hue = 150 + fromCenter * 8;     // teal outside, warmer in
+      fillRing(r, CHSV(hue, 200, bri));
     }
-
-    for (int r = 6; r < NUM_RINGS; r++) {
-      if (random(10) < 3)
-        setRingPixel(r, random(numLeds[r]), CHSV(random(255), 200, 160));
-    }
-    leds[totalLeds - 1] = CHSV((now / 20) % 255, 255, 200);
+    // center stays put and just breathes
+    leds[totalLeds - 1] = CHSV(200, 180, 80 + (uint8_t)(level * 160));
+  } else if (paused) {
+    fillRing(0, CHSV(40, 200, 30));
+    leds[totalLeds - 1] = CHSV(40, 200, 60);
   } else {
-    int pos = (now / 50) % numLeds[0];
+    int pos = (now / 80) % numLeds[0];
     setRingPixel(0, pos, CRGB::Blue);
-    setRingPixel(0, (pos + 1) % numLeds[0], CRGB(0, 0, 50));
+    setRingPixel(0, (pos + 1) % numLeds[0], CRGB(0, 0, 40));
   }
   FastLED.show();
 }
