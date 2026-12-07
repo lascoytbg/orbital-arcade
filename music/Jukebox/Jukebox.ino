@@ -362,7 +362,7 @@ void processVgm() {
 
   // Stay in here until a wait is still in the future. Returning to loop()
   // between short waits was stretching the tempo.
-  int budget = 400;
+  int budget = 2000;
   while (budget-- > 0 && vgmPos < vgmSize) {
     unsigned long nowUs = micros();
     if ((long)(nowUs - nextCmdUs) < 0) return;
@@ -382,26 +382,29 @@ void processVgm() {
         Serial.print("first write reg "); Serial.print(reg, HEX);
         Serial.print(" val "); Serial.println(val, HEX);
       }
-    } else if (cmd == 0x61) {
-      int lo = readByte();
-      int hi = readByte();
-      if (lo < 0 || hi < 0) return;
-      uint16_t samples = lo | (hi << 8);
-      nextCmdUs = nowUs + (uint32_t)((uint64_t)samples * 1000000ULL / 44100ULL);
-      return;
-    } else if (cmd == 0x62) {
-      nextCmdUs = nowUs + 16667UL;
-      return;
-    } else if (cmd == 0x63) {
-      nextCmdUs = nowUs + 20000UL;
-      return;
+    } else if (cmd == 0x61 || cmd == 0x62 || cmd == 0x63 || (cmd >= 0x70 && cmd <= 0x7F)) {
+      uint32_t waitUs;
+      if (cmd == 0x61) {
+        int lo = readByte();
+        int hi = readByte();
+        if (lo < 0 || hi < 0) return;
+        uint16_t samples = lo | (hi << 8);
+        waitUs = (uint32_t)((uint64_t)samples * 1000000ULL / 44100ULL);
+      } else if (cmd == 0x62) {
+        waitUs = 16667UL;
+      } else if (cmd == 0x63) {
+        waitUs = 20000UL;
+      } else {
+        waitUs = (uint32_t)((uint64_t)(cmd - 0x70 + 1) * 1000000ULL / 44100ULL);
+      }
+      // Advance the music timeline, not the wall clock. If the writes
+      // already took longer than the wait, keep going and catch up.
+      nextCmdUs += waitUs;
+      if ((long)(micros() - nextCmdUs) < 0) return;
     } else if (cmd == 0x66) {
       stopPlayback();
       statusMsg = "done";
       displayDirty = true;
-      return;
-    } else if (cmd >= 0x70 && cmd <= 0x7F) {
-      nextCmdUs = nowUs + (uint32_t)((uint64_t)(cmd - 0x70 + 1) * 1000000ULL / 44100ULL);
       return;
     } else if (cmd == 0x67) {
       for (int i = 0; i < 6; i++) readByte();
@@ -653,7 +656,8 @@ void loop() {
   if (fileType == FT_VGM) processVgm();
   else if (fileType == FT_IMF) processImf();
 
-  updateVisualizer();
+  // When the music is dense the player is the priority.
+  if (!playing || (now & 1) == 0) updateVisualizer();
   drawUI();
   updateWriteCounter();
 }
