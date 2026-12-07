@@ -248,6 +248,59 @@ bool loadFile(const char *path) {
   return true;
 }
 
+bool cacheEntry(File &entry, const String &name) {
+  uint32_t sz = entry.size();
+  Serial.print("found: "); Serial.print(name);
+  Serial.print(" "); Serial.print(sz); Serial.println(" bytes");
+  if (sz < 4 || sz > 200000) return false;
+  uint8_t *buf = (uint8_t*)malloc(sz);
+  if (!buf || entry.read(buf, sz) != sz) {
+    if (buf) free(buf);
+    Serial.println("  cache fail");
+    return false;
+  }
+  tracks[trackCount] = name;
+  trackBuf[trackCount] = buf;
+  trackLen[trackCount] = sz;
+  trackCount++;
+  Serial.println("  cached");
+  return true;
+}
+
+// Walk a directory and its subfolders. depth caps runaway nesting.
+void scanDir(const char *path, int depth) {
+  if (depth > 4 || trackCount >= MAX_TRACKS) return;
+  deselectTFT();
+  File dir = SD.open(path);
+  if (!dir || !dir.isDirectory()) return;
+  while (trackCount < MAX_TRACKS) {
+    File entry = dir.openNextFile();
+    if (!entry) break;
+    String name = entry.name();
+    if (name.startsWith("/")) name = name.substring(1);
+    if (entry.isDirectory()) {
+      String sub = String(path);
+      if (!sub.endsWith("/")) sub += "/";
+      // entry.name() may already be the full path
+      String child = name;
+      if (!child.startsWith("/")) {
+        if (String(path) == "/") child = "/" + name;
+        else child = String(path) + "/" + name;
+      }
+      entry.close();
+      scanDir(child.c_str(), depth + 1);
+    } else {
+      String lower = name;
+      lower.toLowerCase();
+      if (lower.endsWith(".vgm") || lower.endsWith(".dro") || lower.endsWith(".imf")) {
+        cacheEntry(entry, name);
+      }
+      entry.close();
+    }
+  }
+  dir.close();
+}
+
 void scanTracks() {
   // Drop any previous cache so a retry does not leak.
   for (int i = 0; i < trackCount; i++) {
@@ -255,39 +308,7 @@ void scanTracks() {
     trackLen[i] = 0;
   }
   trackCount = 0;
-  deselectTFT();
-  File root = SD.open("/");
-  if (!root) return;
-  while (true) {
-    File entry = root.openNextFile();
-    if (!entry) break;
-    String name = entry.name();
-    String lower = name;
-    lower.toLowerCase();
-    if (lower.endsWith(".vgm") || lower.endsWith(".dro") || lower.endsWith(".imf")) {
-      if (trackCount < MAX_TRACKS) {
-        if (name.startsWith("/")) name = name.substring(1);
-        uint32_t sz = entry.size();
-        Serial.print("found: "); Serial.print(name);
-        Serial.print(" "); Serial.print(sz); Serial.println(" bytes");
-        if (sz >= 4 && sz <= 200000) {
-          uint8_t *buf = (uint8_t*)malloc(sz);
-          if (buf && entry.read(buf, sz) == sz) {
-            tracks[trackCount] = name;
-            trackBuf[trackCount] = buf;
-            trackLen[trackCount] = sz;
-            trackCount++;
-            Serial.println("  cached");
-          } else {
-            if (buf) free(buf);
-            Serial.println("  cache fail");
-          }
-        }
-      }
-    }
-    entry.close();
-  }
-  root.close();
+  scanDir("/", 0);
   Serial.print("cached "); Serial.print(trackCount); Serial.println(" tracks");
 }
 
