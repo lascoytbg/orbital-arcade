@@ -445,9 +445,7 @@ void processVgm() {
       nextCmdUs += waitUs;
       if ((long)(micros() - nextCmdUs) < 0) return;
     } else if (cmd == 0x66) {
-      stopPlayback();
-      statusMsg = "done";
-      displayDirty = true;
+      playNext(1);
       return;
     } else if (cmd == 0x67) {
       for (int i = 0; i < 6; i++) readByte();
@@ -496,9 +494,7 @@ void processImf() {
   }
 
   if (vgmPos + 3 >= vgmSize) {
-    stopPlayback();
-    statusMsg = "done";
-    displayDirty = true;
+    playNext(1);
   }
 }
 
