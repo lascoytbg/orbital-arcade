@@ -229,8 +229,9 @@ void scanTracks() {
     lower.toLowerCase();
     if (lower.endsWith(".vgm") || lower.endsWith(".dro") || lower.endsWith(".imf")) {
       if (trackCount < MAX_TRACKS) {
+        // root files: keep the bare name, drop a leading slash if present
+        if (name.startsWith("/")) name = name.substring(1);
         Serial.print("found: "); Serial.println(name);
-        if (!name.startsWith("/")) name = "/" + name;
         tracks[trackCount++] = name;
       }
     }
