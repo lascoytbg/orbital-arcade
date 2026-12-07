@@ -347,8 +347,11 @@ bool openImf() {
   // Type-0 starts straight with commands. Treating the length as a
   // command writes garbage and the chip stays silent.
   uint16_t hdr = vgmData[0] | (vgmData[1] << 8);
+  // Only a real type-1 header: the length equals the bytes that follow,
+  // or it is a word count that accounts for the whole file. A loose test
+  // was skipping the first command and shifting every delay.
   bool type1 = (hdr > 0 && (uint32_t)hdr + 2 == vgmSize)
-            || (hdr > 0 && (uint32_t)hdr + 2 <= vgmSize && hdr > 32 && (hdr % 4) == 0);
+            || (hdr > 0 && (uint32_t)hdr * 4 + 2 == vgmSize);
   vgmPos = type1 ? 2 : 0;
   Serial.print("IMF "); Serial.print(type1 ? "type1" : "type0");
   Serial.print(" start "); Serial.print(vgmPos);
@@ -435,7 +438,7 @@ void processVgm() {
 void processImf() {
   if (!playing || fileType != FT_IMF || !vgmData) return;
 
-  int budget = 200;
+  int budget = 2000;
   while (budget-- > 0 && vgmPos + 3 < vgmSize) {
     unsigned long nowUs = micros();
     if ((long)(nowUs - nextCmdUs) < 0) return;
