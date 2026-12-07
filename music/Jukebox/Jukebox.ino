@@ -147,19 +147,49 @@ void freeVgm() {
 bool loadFile(const char *path) {
   freeVgm();
   deselectTFT();
+  // re-init SD in case the TFT SPI traffic dropped it
+  if (!SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
+    statusMsg = "sd reinit";
+    Serial.println("SD reinit failed");
+    return false;
+  }
 
   String p = path;
-  File f = SD.open(p.c_str());
-  if (!f && p.startsWith("/")) f = SD.open(p.substring(1).c_str());
-  if (!f && !p.startsWith("/")) f = SD.open(("/" + p).c_str());
+  Serial.print("try open: "); Serial.println(p);
+  File f = SD.open(p.c_str(), FILE_READ);
+  if (!f && p.startsWith("/")) {
+    Serial.print("try open: "); Serial.println(p.substring(1));
+    f = SD.open(p.substring(1).c_str(), FILE_READ);
+  }
+  if (!f && !p.startsWith("/")) {
+    String with = "/" + p;
+    Serial.print("try open: "); Serial.println(with);
+    f = SD.open(with.c_str(), FILE_READ);
+  }
   if (!f) {
-    String up = p; up.toUpperCase();
-    f = SD.open(up.c_str());
+    // last resort: scan root and open the matching entry directly
+    File root = SD.open("/");
+    if (root) {
+      while (true) {
+        File entry = root.openNextFile();
+        if (!entry) break;
+        String n = entry.name();
+        Serial.print("dir: "); Serial.println(n);
+        if (n.endsWith(p.substring(p.lastIndexOf('/') + 1))) {
+          f = entry;
+          break;
+        }
+        entry.close();
+      }
+      if (!f) root.close();
+    }
   }
   if (!f) {
     statusMsg = String("open:") + p;
+    Serial.println("all open attempts failed");
     return false;
   }
+  Serial.println("open OK");
 
   uint32_t sz = f.size();
   if (sz < 4 || sz > 200000) {
@@ -199,6 +229,7 @@ void scanTracks() {
     lower.toLowerCase();
     if (lower.endsWith(".vgm") || lower.endsWith(".dro") || lower.endsWith(".imf")) {
       if (trackCount < MAX_TRACKS) {
+        Serial.print("found: "); Serial.println(name);
         if (!name.startsWith("/")) name = "/" + name;
         tracks[trackCount++] = name;
       }
