@@ -109,7 +109,24 @@ void centerText(const char *str, int y, uint8_t size, uint16_t color) {
 void deselectTFT() {
   digitalWrite(TFT_CS, HIGH);
   digitalWrite(SD_CS, HIGH);
-  delayMicroseconds(10);
+  delayMicroseconds(20);
+}
+
+// Hand the shared SPI bus from the TFT back to the SD card.
+bool reclaimSd() {
+  deselectTFT();
+  SD.end();
+  SPI.end();
+  delay(20);
+  SPI.begin(18, 19, 23, SD_CS);   // SCK, MISO, MOSI, SS
+  delay(20);
+  deselectTFT();
+  if (!SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
+    Serial.println("reclaim failed");
+    return false;
+  }
+  Serial.println("reclaim OK");
+  return true;
 }
 
 bool initSd() {
@@ -150,11 +167,8 @@ void freeVgm() {
 
 bool loadFile(const char *path) {
   freeVgm();
-  deselectTFT();
-  // re-init SD in case the TFT SPI traffic dropped it
-  if (!SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
+  if (!reclaimSd()) {
     statusMsg = "sd reinit";
-    Serial.println("SD reinit failed");
     return false;
   }
 
