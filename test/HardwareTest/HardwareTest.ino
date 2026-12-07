@@ -42,7 +42,7 @@ Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
 
 Button2 playBtn;
 Button2 encBtn;
-Rotary rotary = Rotary(ENCODER_CLK, ENCODER_DT);
+Rotary rotary;
 
 int buttonCount = 0;
 int encoderValue = 0;
@@ -135,6 +135,7 @@ void setup() {
   playBtn.setClickHandler(onPlayClick);
   encBtn.begin(ENCODER_SW);
   encBtn.setClickHandler(onEncClick);
+  rotary.begin(ENCODER_CLK, ENCODER_DT, 1);
 
   playTone(880, 80);
   delay(120);
@@ -231,13 +232,11 @@ void loop() {
   playBtn.loop();
   encBtn.loop();
 
-  unsigned char result = rotary.process();
-  if (result == DIR_CW) {
-    encoderValue++;
-    playTone(700, 10);
-  } else if (result == DIR_CCW) {
-    encoderValue--;
-    playTone(600, 10);
+  rotary.loop();
+  int pos = rotary.getPosition();
+  if (pos != encoderValue) {
+    playTone(pos > encoderValue ? 700 : 600, 10);
+    encoderValue = pos;
   }
 
   if (now - lastFrame > 20) {
