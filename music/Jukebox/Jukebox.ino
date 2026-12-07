@@ -660,7 +660,8 @@ void updateVisualizer() {
     activity = activity * 0.92 + 4;
 
     // Channel c lives on ring (8 - c): center is ch 0, outer is ch 8.
-    // The note (block + f-number) picks the LED on that ring.
+    // f-number sweeps the whole ring; each channel is rotated so the
+    // nine voices occupy different quadrants instead of stacking up.
     for (int c = 0; c < 9; c++) {
       int ring = 8 - c;
       if (oplCh[c].key) oplCh[c].vel = 255;
@@ -668,15 +669,21 @@ void updateVisualizer() {
       else oplCh[c].vel = 0;
       if (oplCh[c].vel == 0) continue;
 
-      int note = oplCh[c].block * 12 + (oplCh[c].fnum * 12) / 1024;
       int n = numLeds[ring];
-      int pos = (n == 1) ? 0 : (note % 12) * n / 12;
-      uint8_t hue = c * 24;                 // each instrument its own color
+      int pos = 0;
+      if (n > 1) {
+        int sweep = (oplCh[c].fnum * n) / 1024;          // full circle
+        int rot   = (c * n) / 4;                         // channel offset
+        pos = (sweep + rot) % n;
+      }
+      uint8_t hue = c * 24;
       uint8_t bri = oplCh[c].vel;
       setRingPixel(ring, pos, CHSV(hue, 220, bri));
       if (n > 1) {
-        setRingPixel(ring, pos - 1, CHSV(hue, 200, bri / 4));
-        setRingPixel(ring, pos + 1, CHSV(hue, 200, bri / 4));
+        setRingPixel(ring, pos - 1, CHSV(hue, 200, bri / 3));
+        setRingPixel(ring, pos + 1, CHSV(hue, 200, bri / 3));
+        // faint echo a quarter turn away, so the opposite side lights too
+        setRingPixel(ring, pos + n / 4, CHSV(hue, 180, bri / 5));
       }
     }
   } else if (paused) {
