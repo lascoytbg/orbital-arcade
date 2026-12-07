@@ -45,9 +45,11 @@ Button2 encBtn;
 Rotary rotary;
 
 int buttonCount = 0;
+int encSwCount = 0;
 int encoderValue = 0;
 int lastDisplayedEnc = -999;
 int lastDisplayedBtn = -999;
+int lastDisplayedSw = -999;
 int lastDisplayedPhase = -1;
 int lastDisplayedRing = -1;
 
@@ -98,12 +100,8 @@ void onPlayClick(Button2& b) {
 }
 
 void onEncClick(Button2& b) {
+  encSwCount++;
   playTone(400, 40);
-  buttonCount = 0;
-  encoderValue = 0;
-  testPhase = 0;
-  currentRing = 0;
-  phaseStart = millis();
 }
 
 void setup() {
@@ -175,8 +173,9 @@ void drawStaticLabels() {
   tft.setTextColor(GC9A01A_WHITE);
   tft.setCursor(15, 50);  tft.print("Button:");
   tft.setCursor(15, 70);  tft.print("Encoder:");
-  tft.setCursor(15, 90);  tft.print("Phase:");
-  tft.setCursor(15, 110); tft.print("Rings:");
+  tft.setCursor(15, 90);  tft.print("Enc SW:");
+  tft.setCursor(15, 110); tft.print("Phase:");
+  tft.setCursor(15, 130); tft.print("Rings:");
 
   tft.setCursor(15, 140);
   tft.setTextColor(sdOk ? GC9A01A_GREEN : GC9A01A_RED);
@@ -207,16 +206,23 @@ void updateDisplayValues() {
     tft.print(encoderValue);
     lastDisplayedEnc = encoderValue;
   }
+  if (encSwCount != lastDisplayedSw) {
+    tft.fillRect(80, 108, 80, 14, GC9A01A_BLACK);
+    tft.setCursor(80, 110);
+    tft.setTextColor(GC9A01A_YELLOW);
+    tft.print(encSwCount);
+    lastDisplayedSw = encSwCount;
+  }
   if (testPhase != lastDisplayedPhase) {
-    tft.fillRect(80, 88, 80, 14, GC9A01A_BLACK);
-    tft.setCursor(80, 90);
+    tft.fillRect(80, 108, 80, 14, GC9A01A_BLACK);
+    tft.setCursor(80, 110);
     tft.setTextColor(GC9A01A_WHITE);
     tft.print(testPhase == 0 ? "rings" : "spin");
     lastDisplayedPhase = testPhase;
   }
   if (currentRing != lastDisplayedRing) {
-    tft.fillRect(60, 108, 160, 14, GC9A01A_BLACK);
-    tft.setCursor(60, 110);
+    tft.fillRect(60, 128, 160, 14, GC9A01A_BLACK);
+    tft.setCursor(60, 130);
     for (int r = 0; r < NUM_RINGS; r++) {
       tft.setTextColor(r == currentRing ? GC9A01A_YELLOW : GC9A01A_DARKGREY);
       tft.print(r);
