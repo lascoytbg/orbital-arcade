@@ -158,42 +158,39 @@ bool loadFile(const char *path) {
     return false;
   }
 
-  String p = path;
-  Serial.print("try open: "); Serial.println(p);
-  File f = SD.open(p.c_str(), FILE_READ);
-  if (!f && p.startsWith("/")) {
-    Serial.print("try open: "); Serial.println(p.substring(1));
-    f = SD.open(p.substring(1).c_str(), FILE_READ);
-  }
-  if (!f && !p.startsWith("/")) {
-    String with = "/" + p;
-    Serial.print("try open: "); Serial.println(with);
-    f = SD.open(with.c_str(), FILE_READ);
-  }
-  if (!f) {
-    // last resort: scan root and open the matching entry directly
-    File root = SD.open("/");
-    if (root) {
-      while (true) {
-        File entry = root.openNextFile();
-        if (!entry) break;
-        String n = entry.name();
-        Serial.print("dir: "); Serial.println(n);
-        if (n.endsWith(p.substring(p.lastIndexOf('/') + 1))) {
-          f = entry;
-          break;
-        }
-        entry.close();
-      }
-      if (!f) root.close();
-    }
-  }
-  if (!f) {
-    statusMsg = String("open:") + p;
-    Serial.println("all open attempts failed");
+  String want = path;
+  int slash = want.lastIndexOf('/');
+  if (slash >= 0) want = want.substring(slash + 1);
+  Serial.print("looking for: "); Serial.println(want);
+
+  File f;
+  File root = SD.open("/");
+  if (!root) {
+    statusMsg = "root fail";
+    Serial.println("root open failed");
     return false;
   }
-  Serial.println("open OK");
+  while (true) {
+    File entry = root.openNextFile();
+    if (!entry) break;
+    String n = entry.name();
+    int s = n.lastIndexOf('/');
+    String base = (s >= 0) ? n.substring(s + 1) : n;
+    Serial.print("dir: "); Serial.println(base);
+    if (base.equalsIgnoreCase(want)) {
+      f = entry;
+      break;
+    }
+    entry.close();
+  }
+  root.close();
+
+  if (!f) {
+    statusMsg = String("open:") + want;
+    Serial.println("not found in dir");
+    return false;
+  }
+  Serial.println("open OK via dir");
 
   uint32_t sz = f.size();
   if (sz < 4 || sz > 200000) {
