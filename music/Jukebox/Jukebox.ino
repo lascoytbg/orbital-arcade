@@ -113,20 +113,24 @@ void deselectTFT() {
 }
 
 // Hand the shared SPI bus from the TFT back to the SD card.
+// Do not call SPI.end() — that breaks the bus the TFT already owns.
 bool reclaimSd() {
   deselectTFT();
-  SD.end();
-  SPI.end();
-  delay(20);
-  SPI.begin(18, 19, 23, SD_CS);   // SCK, MISO, MOSI, SS
-  delay(20);
-  deselectTFT();
-  if (!SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
-    Serial.println("reclaim failed");
-    return false;
+  delay(10);
+  if (SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
+    Serial.println("reclaim OK");
+    return true;
   }
-  Serial.println("reclaim OK");
-  return true;
+  Serial.println("reclaim retry");
+  SD.end();
+  delay(50);
+  deselectTFT();
+  if (SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
+    Serial.println("reclaim OK after end");
+    return true;
+  }
+  Serial.println("reclaim failed");
+  return false;
 }
 
 bool initSd() {
