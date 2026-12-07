@@ -248,7 +248,7 @@ void drawUI() {
   centerText(bufs, 165, 1, GC9A01A_DARKGREY);
   lastShownWrites = writeCount;
 
-  centerText("Btn=next  Enc=stop", 185, 1, GC9A01A_DARKGREY);
+  centerText("Btn=start  Rot=next", 185, 1, GC9A01A_DARKGREY);
 }
 
 void updateWriteCounter() {
@@ -307,13 +307,18 @@ void processVgm() {
     int cmd = readByte();
     if (cmd < 0) { stopPlayback(); statusMsg = "eof"; displayDirty = true; return; }
 
-    if (cmd == 0x5A) {
+    // Cheerful PlayVGM command set
+    if (cmd == 0x5A) {                 // YM3812 write
       int reg = readByte();
       int val = readByte();
       if (reg < 0 || val < 0) return;
       opl2Write((uint8_t)reg, (uint8_t)val);
       writeCount++;
       activity = min(255, activity + 30);
+      if (writeCount == 1) {
+        Serial.print("first write reg "); Serial.print(reg, HEX);
+        Serial.print(" val "); Serial.println(val, HEX);
+      }
     } else if (cmd == 0x61) {
       int lo = readByte();
       int hi = readByte();
@@ -387,35 +392,83 @@ void processImf() {
   }
 }
 
+void printGd3() {
+  if (!vgmData || vgmSize < 0x18) return;
+  uint32_t gd3rel = vgmData[0x14] | (vgmData[0x15]<<8) | (vgmData[0x16]<<16) | (vgmData[0x17]<<24);
+  if (gd3rel == 0) { Serial.println("No GD3 tag"); return; }
+  uint32_t off = 0x14 + gd3rel + 12;
+  if (off >= vgmSize) return;
+  const char *labels[] = {"Track title: ", "Game: ", "System: ", "Composer: ", "Release: ", "VGM by: "};
+  int field = 0;
+  while (field < 6 && off + 1 < vgmSize) {
+    // skip Japanese fields (odd ones after first)
+    String val;
+    while (off + 1 < vgmSize) {
+      uint16_t c = vgmData[off] | (vgmData[off+1]<<8);
+      off += 2;
+      if (c == 0) break;
+      if (c < 128) val += (char)c;
+    }
+    if (field % 2 == 0) {
+      Serial.print(labels[field/2]);
+      Serial.println(val);
+    }
+    field++;
+  }
+}
+
 void playCurrent() {
-  if (!sdOk || trackCount == 0) return;
+  Serial.println("--- play ---");
+  if (!sdOk || trackCount == 0) {
+    Serial.println("no SD or no tracks");
+    statusMsg = trackCount == 0 ? "no tracks" : "no SD";
+    displayDirty = true;
+    return;
+  }
   if (currentTrack < 0) currentTrack = 0;
 
   stopPlayback();
   String name = tracks[currentTrack];
   String lower = name;
   lower.toLowerCase();
+  Serial.print("file: "); Serial.println(name);
 
   playing = true;
   activity = 120;
-  statusMsg = "";
+  statusMsg = "loading";
   writeCount = 0;
+  displayDirty = true;
 
   if (!loadFile(name.c_str())) {
     playing = false;
+    Serial.print("load fail: "); Serial.println(statusMsg);
     displayDirty = true;
     return;
   }
+  Serial.print("loaded "); Serial.print(vgmSize); Serial.println(" bytes");
 
   bool ok = false;
-  if (lower.endsWith(".vgm"))
+  if (lower.endsWith(".vgm")) {
     ok = openVgm();
-  else if (lower.endsWith(".imf"))
+    if (ok) {
+      Serial.println("VGM open OK");
+      printGd3();
+    }
+  } else if (lower.endsWith(".imf")) {
     ok = openImf();
-  else
+    if (ok) Serial.println("IMF open OK");
+  } else {
     statusMsg = "unsupported";
+    Serial.println("unsupported type");
+  }
 
-  if (!ok) playing = false;
+  if (!ok) {
+    playing = false;
+    Serial.print("open fail: "); Serial.println(statusMsg);
+  } else {
+    statusMsg = "PLAYING";
+    Serial.println("playing");
+  }
   displayDirty = true;
 }
 
