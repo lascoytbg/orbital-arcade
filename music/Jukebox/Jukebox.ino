@@ -359,11 +359,13 @@ int readByte() {
 
 void processVgm() {
   if (!playing || fileType != FT_VGM || !vgmData) return;
-  unsigned long nowUs = micros();
 
-  int budget = 64;
+  // Stay in here until a wait is still in the future. Returning to loop()
+  // between short waits was stretching the tempo.
+  int budget = 400;
   while (budget-- > 0 && vgmPos < vgmSize) {
-    if (nowUs < nextCmdUs) return;
+    unsigned long nowUs = micros();
+    if ((long)(nowUs - nextCmdUs) < 0) return;
 
     int cmd = readByte();
     if (cmd < 0) { stopPlayback(); statusMsg = "eof"; displayDirty = true; return; }
@@ -416,11 +418,11 @@ void processVgm() {
 
 void processImf() {
   if (!playing || fileType != FT_IMF || !vgmData) return;
-  unsigned long nowUs = micros();
 
-  int budget = 32;
+  int budget = 200;
   while (budget-- > 0 && vgmPos + 3 < vgmSize) {
-    if (nowUs < nextCmdUs) return;
+    unsigned long nowUs = micros();
+    if ((long)(nowUs - nextCmdUs) < 0) return;
 
     int reg = readByte();
     int val = readByte();
@@ -611,7 +613,7 @@ void setup() {
   pinMode(ENCODER_SW, INPUT);
   playBtn.begin(BUTTON_PIN);
   playBtn.setClickHandler(onPlayClick);
-  rotary.begin(ENCODER_CLK, ENCODER_DT, 1);
+  rotary.begin(ENCODER_CLK, ENCODER_DT, 1);   // 1 step per detent
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(TFT_CS, OUTPUT);
   pinMode(SD_CS, OUTPUT);
@@ -654,5 +656,4 @@ void loop() {
   updateVisualizer();
   drawUI();
   updateWriteCounter();
-  delay(5);
 }
