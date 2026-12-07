@@ -166,18 +166,23 @@ void setup() {
 void drawStaticLabels() {
   tft.setTextSize(2);
   tft.setTextColor(GC9A01A_CYAN);
-  tft.setCursor(50, 15);
-  tft.println("HW TEST");
+  {
+    const char *title = "HW TEST";
+    int16_t x1, y1; uint16_t w, h;
+    tft.getTextBounds(title, 0, 0, &x1, &y1, &w, &h);
+    tft.setCursor((240 - w) / 2, 20);
+    tft.print(title);
+  }
 
   tft.setTextSize(1);
   tft.setTextColor(GC9A01A_WHITE);
-  tft.setCursor(15, 50);  tft.print("Button:");
-  tft.setCursor(15, 70);  tft.print("Encoder:");
-  tft.setCursor(15, 90);  tft.print("Enc SW:");
-  tft.setCursor(15, 110); tft.print("Phase:");
-  tft.setCursor(15, 130); tft.print("Rings:");
+  tft.setCursor(40, 50);  tft.print("Button:");
+  tft.setCursor(40, 70);  tft.print("Encoder:");
+  tft.setCursor(40, 90);  tft.print("Enc SW:");
+  tft.setCursor(40, 110); tft.print("Phase:");
+  tft.setCursor(40, 130); tft.print("Rings:");
 
-  tft.setCursor(15, 140);
+  tft.setCursor(40, 150);
   tft.setTextColor(sdOk ? GC9A01A_GREEN : GC9A01A_RED);
   tft.print(sdOk ? "SD OK" : "SD FAIL");
   if (sdOk) {
@@ -186,29 +191,29 @@ void drawStaticLabels() {
     tft.print(sdFileCount);
     tft.print(" files");
   }
-  tft.setCursor(15, 155);
+  tft.setCursor(40, 165);
   tft.setTextColor(opl2Present ? GC9A01A_GREEN : GC9A01A_DARKGREY);
   tft.print(opl2Present ? "YM3812 OK" : "YM3812 --");
 }
 
 void updateDisplayValues() {
   if (buttonCount != lastDisplayedBtn) {
-    tft.fillRect(80, 48, 80, 14, GC9A01A_BLACK);
-    tft.setCursor(80, 50);
+    tft.fillRect(105, 48, 80, 14, GC9A01A_BLACK);
+    tft.setCursor(105, 50);
     tft.setTextColor(GC9A01A_YELLOW);
     tft.print(buttonCount);
     lastDisplayedBtn = buttonCount;
   }
   if (encoderValue != lastDisplayedEnc) {
-    tft.fillRect(80, 68, 80, 14, GC9A01A_BLACK);
-    tft.setCursor(80, 70);
+    tft.fillRect(105, 68, 80, 14, GC9A01A_BLACK);
+    tft.setCursor(105, 70);
     tft.setTextColor(GC9A01A_YELLOW);
     tft.print(encoderValue);
     lastDisplayedEnc = encoderValue;
   }
   if (encSwCount != lastDisplayedSw) {
-    tft.fillRect(80, 108, 80, 14, GC9A01A_BLACK);
-    tft.setCursor(80, 110);
+    tft.fillRect(105, 108, 80, 14, GC9A01A_BLACK);
+    tft.setCursor(105, 110);
     tft.setTextColor(GC9A01A_YELLOW);
     tft.print(encSwCount);
     lastDisplayedSw = encSwCount;
@@ -221,8 +226,8 @@ void updateDisplayValues() {
     lastDisplayedPhase = testPhase;
   }
   if (currentRing != lastDisplayedRing) {
-    tft.fillRect(60, 128, 160, 14, GC9A01A_BLACK);
-    tft.setCursor(60, 130);
+    tft.fillRect(85, 128, 140, 14, GC9A01A_BLACK);
+    tft.setCursor(85, 130);
     for (int r = 0; r < NUM_RINGS; r++) {
       tft.setTextColor(r == currentRing ? GC9A01A_YELLOW : GC9A01A_DARKGREY);
       tft.print(r);
