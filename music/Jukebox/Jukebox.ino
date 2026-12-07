@@ -32,7 +32,7 @@
 #define BUZZER_PIN   25
 
 // Slower SPI for more reliable SD on shared bus / longer wires
-#define SD_SPI_HZ    400000UL
+#define SD_SPI_HZ    250000UL
 #define SD_RETRIES   10
 
 const int numLeds[] = {60, 48, 40, 32, 24, 16, 12, 8, 1};
@@ -116,20 +116,23 @@ void deselectTFT() {
 
 // Hand the shared SPI bus from the TFT back to the SD card.
 // Do not call SPI.end() — that breaks the bus the TFT already owns.
+// The shared bus with the round display makes the card flaky, so retry hard.
 bool reclaimSd() {
-  deselectTFT();
-  delay(10);
-  if (SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
-    Serial.println("reclaim OK");
-    return true;
-  }
-  Serial.println("reclaim retry");
-  SD.end();
-  delay(50);
-  deselectTFT();
-  if (SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
-    Serial.println("reclaim OK after end");
-    return true;
+  for (int attempt = 0; attempt < 6; attempt++) {
+    deselectTFT();
+    // pulse the card CS to wake a card that half-desynced
+    digitalWrite(SD_CS, LOW);
+    delayMicroseconds(50);
+    digitalWrite(SD_CS, HIGH);
+    delay(20 + attempt * 30);
+
+    if (SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
+      Serial.print("reclaim OK on "); Serial.println(attempt + 1);
+      return true;
+    }
+    Serial.print("reclaim miss "); Serial.println(attempt + 1);
+    SD.end();
+    delay(40);
   }
   Serial.println("reclaim failed");
   return false;
