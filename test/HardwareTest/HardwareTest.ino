@@ -9,7 +9,7 @@
  *   WS2812=27  Button=32  Encoder CLK=33 DT=34 SW=35  Buzzer=25
  *   OPL2: A0=14 LATCH=15 RESET=21 DATA=22 SHIFT=26
  *
- * GPIO 34 (DT) and 35 (SW) are input-only — add external 10k pull-ups.
+ * GPIO 34 (CLK) and 35 (SW) are input-only — add external 10k pull-ups.
  */
 
 #include <FastLED.h>
@@ -28,8 +28,8 @@
 
 #define LED_PIN          27
 #define BUTTON_PIN       32
-#define ENCODER_CLK      33
-#define ENCODER_DT       34
+#define ENCODER_CLK      34
+#define ENCODER_DT       33
 #define ENCODER_SW       35
 #define BUZZER_PIN       25
 
