@@ -1,21 +1,15 @@
 /**
  * Orbital Arcade - Full Hardware Test
- * ESP32 WROOM-32 / NODEMCU-ESP32 DEVKIT1
- * + 241-LED WS2812 + GC9A01 + button + encoder
- * + buzzer + optional YM3812 + SD card (shared SPI)
+ * Uses Button2 (Lennart Hennigs) and Rotary (KAthiR).
  *
- * Pins (see pins.h):
+ * Pins:
  *   TFT CS=5 DC=2 RST=4
  *   SPI MOSI=23 SCK=18 MISO=19 (shared TFT + SD)
  *   SD CS=13
- *   WS2812=27  Button=32  Encoder=33/34/35  Buzzer=25
+ *   WS2812=27  Button=32  Encoder CLK=33 DT=34 SW=35  Buzzer=25
  *   OPL2: A0=14 LATCH=15 RESET=21 DATA=22 SHIFT=26
- *   (GPIO 16 not broken out on this board)
  *
- * ENCODER NOTE:
- *   GPIO 34 (DT) and GPIO 35 (SW) are input-only and have NO internal pull-up.
- *   Add external 10k pull-ups to 3.3V on both pins for reliable reading.
- *   GPIO 33 (CLK) can use internal pull-up.
+ * GPIO 34 (DT) and 35 (SW) are input-only — add external 10k pull-ups.
  */
 
 #include <FastLED.h>
@@ -23,6 +17,8 @@
 #include <Adafruit_GC9A01A.h>
 #include <SPI.h>
 #include <SD.h>
+#include <Button2.h>
+#include <Rotary.h>
 #include "opl2_optional.h"
 
 #define TFT_CS   5
@@ -44,6 +40,10 @@ const int totalLeds = 241;
 CRGB leds[totalLeds];
 Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
 
+Button2 playBtn;
+Button2 encBtn;
+Rotary rotary = Rotary(ENCODER_CLK, ENCODER_DT);
+
 int buttonCount = 0;
 int encoderValue = 0;
 int lastDisplayedEnc = -999;
@@ -55,16 +55,6 @@ unsigned long lastFrame = 0;
 int testPhase = 0;
 int currentRing = 0;
 unsigned long phaseStart = 0;
-
-// Encoder state (interrupt-friendly)
-volatile int encDelta = 0;
-int lastClk = HIGH;
-unsigned long lastEncChange = 0;
-
-unsigned long lastBtnTime = 0;
-unsigned long lastEncSwTime = 0;
-bool lastBtnState = HIGH;
-bool lastEncSwState = HIGH;
 
 bool sdOk = false;
 int sdFileCount = 0;
@@ -88,16 +78,6 @@ void fillRing(int ring, CRGB color) {
 
 void playTone(int freq, int ms) { tone(BUZZER_PIN, freq, ms); }
 
-// Simple edge-based encoder: read on CLK falling edge
-void IRAM_ATTR encoderISR() {
-  int clk = digitalRead(ENCODER_CLK);
-  int dt  = digitalRead(ENCODER_DT);
-  if (clk == LOW && lastClk == HIGH) {
-    encDelta += (dt == HIGH) ? 1 : -1;
-  }
-  lastClk = clk;
-}
-
 int countSdFiles() {
   int count = 0;
   File root = SD.open("/");
@@ -110,6 +90,20 @@ int countSdFiles() {
   }
   root.close();
   return count;
+}
+
+void onPlayClick(Button2& b) {
+  buttonCount++;
+  playTone(1000 + (buttonCount % 6) * 80, 30);
+}
+
+void onEncClick(Button2& b) {
+  playTone(400, 40);
+  buttonCount = 0;
+  encoderValue = 0;
+  testPhase = 0;
+  currentRing = 0;
+  phaseStart = millis();
 }
 
 void setup() {
@@ -130,26 +124,25 @@ void setup() {
   FastLED.clear();
   FastLED.show();
 
-  pinMode(BUTTON_PIN, INPUT_PULLUP);
-  pinMode(ENCODER_SW, INPUT);       // GPIO 35: no internal pull-up
   pinMode(ENCODER_CLK, INPUT_PULLUP);
-  pinMode(ENCODER_DT, INPUT);       // GPIO 34: no internal pull-up
+  pinMode(ENCODER_DT, INPUT);
+  pinMode(ENCODER_SW, INPUT);
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(SD_CS, OUTPUT);
   digitalWrite(SD_CS, HIGH);
 
-  lastClk = digitalRead(ENCODER_CLK);
-  attachInterrupt(digitalPinToInterrupt(ENCODER_CLK), encoderISR, CHANGE);
+  playBtn.begin(BUTTON_PIN);
+  playBtn.setClickHandler(onPlayClick);
+  encBtn.begin(ENCODER_SW);
+  encBtn.setClickHandler(onEncClick);
 
   playTone(880, 80);
   delay(120);
   playTone(1320, 80);
 
-  // SD card
   sdOk = SD.begin(SD_CS);
   if (sdOk) sdFileCount = countSdFiles();
 
-  // YM3812
   opl2Init();
 
   tft.setTextSize(1);
@@ -161,7 +154,6 @@ void setup() {
     tft.print(sdFileCount);
     tft.print(" files)");
   }
-
   tft.setCursor(20, 165);
   tft.setTextColor(opl2Present ? GC9A01A_GREEN : GC9A01A_DARKGREY);
   tft.print(opl2Present ? "YM3812: FOUND" : "YM3812: none");
@@ -194,49 +186,35 @@ void drawStaticLabels() {
     tft.print(sdFileCount);
     tft.print(" files");
   }
-
   tft.setCursor(15, 155);
   tft.setTextColor(opl2Present ? GC9A01A_GREEN : GC9A01A_DARKGREY);
   tft.print(opl2Present ? "YM3812 OK" : "YM3812 --");
-
-  tft.setCursor(15, 175);
-  tft.setTextColor(GC9A01A_DARKGREY);
-  tft.print("Enc SW = reset");
-  tft.setCursor(15, 190);
-  tft.print("Play btn = count");
 }
 
 void updateDisplayValues() {
   if (buttonCount != lastDisplayedBtn) {
-    tft.fillRect(80, 45, 80, 14, GC9A01A_BLACK);
-    tft.setTextSize(1);
-    tft.setTextColor(GC9A01A_YELLOW);
+    tft.fillRect(80, 48, 80, 14, GC9A01A_BLACK);
     tft.setCursor(80, 50);
+    tft.setTextColor(GC9A01A_YELLOW);
     tft.print(buttonCount);
     lastDisplayedBtn = buttonCount;
   }
-
   if (encoderValue != lastDisplayedEnc) {
-    tft.fillRect(80, 65, 100, 14, GC9A01A_BLACK);
-    tft.setTextSize(1);
-    tft.setTextColor(GC9A01A_GREEN);
+    tft.fillRect(80, 68, 80, 14, GC9A01A_BLACK);
     tft.setCursor(80, 70);
+    tft.setTextColor(GC9A01A_YELLOW);
     tft.print(encoderValue);
     lastDisplayedEnc = encoderValue;
   }
-
   if (testPhase != lastDisplayedPhase) {
-    tft.fillRect(60, 85, 120, 14, GC9A01A_BLACK);
-    tft.setTextSize(1);
-    tft.setTextColor(GC9A01A_MAGENTA);
-    tft.setCursor(60, 90);
-    tft.print(testPhase == 0 ? "RING SWEEP" : "COMET");
+    tft.fillRect(80, 88, 80, 14, GC9A01A_BLACK);
+    tft.setCursor(80, 90);
+    tft.setTextColor(GC9A01A_WHITE);
+    tft.print(testPhase == 0 ? "rings" : "spin");
     lastDisplayedPhase = testPhase;
   }
-
   if (currentRing != lastDisplayedRing) {
-    tft.fillRect(60, 105, 140, 14, GC9A01A_BLACK);
-    tft.setTextSize(1);
+    tft.fillRect(60, 108, 160, 14, GC9A01A_BLACK);
     tft.setCursor(60, 110);
     for (int r = 0; r < NUM_RINGS; r++) {
       tft.setTextColor(r == currentRing ? GC9A01A_YELLOW : GC9A01A_DARKGREY);
@@ -250,41 +228,21 @@ void updateDisplayValues() {
 void loop() {
   unsigned long now = millis();
 
-  // Consume encoder delta with light debounce
-  noInterrupts();
-  int delta = encDelta;
-  encDelta = 0;
-  interrupts();
-  if (delta != 0 && now - lastEncChange > 2) {
-    encoderValue += delta;
-    lastEncChange = now;
+  playBtn.loop();
+  encBtn.loop();
+
+  unsigned char result = rotary.process();
+  if (result == DIR_CW) {
+    encoderValue++;
     playTone(700, 10);
+  } else if (result == DIR_CCW) {
+    encoderValue--;
+    playTone(600, 10);
   }
-
-  bool btnState = digitalRead(BUTTON_PIN);
-  if (btnState == LOW && lastBtnState == HIGH && (now - lastBtnTime > 50)) {
-    buttonCount++;
-    playTone(1000 + (buttonCount % 6) * 80, 30);
-    lastBtnTime = now;
-  }
-  lastBtnState = btnState;
-
-  bool encSw = digitalRead(ENCODER_SW);
-  if (encSw == LOW && lastEncSwState == HIGH && (now - lastEncSwTime > 80)) {
-    playTone(400, 40);
-    buttonCount = 0;
-    encoderValue = 0;
-    testPhase = 0;
-    currentRing = 0;
-    phaseStart = now;
-    lastEncSwTime = now;
-  }
-  lastEncSwState = encSw;
 
   if (now - lastFrame > 20) {
     lastFrame = now;
     FastLED.clear();
-
     if (testPhase == 0) {
       if (now - phaseStart > 400) {
         phaseStart = now;
@@ -305,7 +263,6 @@ void loop() {
       }
       uint8_t bri = (sin(now / 200.0) + 1.0) * 100;
       leds[totalLeds - 1] = CRGB(bri, bri, bri);
-
       if (now - phaseStart > 8000) {
         testPhase = 0;
         currentRing = 0;
@@ -314,6 +271,5 @@ void loop() {
     }
     FastLED.show();
   }
-
   updateDisplayValues();
 }
