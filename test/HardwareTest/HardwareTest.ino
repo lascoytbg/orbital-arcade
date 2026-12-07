@@ -212,15 +212,15 @@ void updateDisplayValues() {
     lastDisplayedEnc = encoderValue;
   }
   if (encSwCount != lastDisplayedSw) {
-    tft.fillRect(105, 108, 80, 14, GC9A01A_BLACK);
-    tft.setCursor(105, 110);
+    tft.fillRect(105, 88, 80, 14, GC9A01A_BLACK);
+    tft.setCursor(105, 90);
     tft.setTextColor(GC9A01A_YELLOW);
     tft.print(encSwCount);
     lastDisplayedSw = encSwCount;
   }
   if (testPhase != lastDisplayedPhase) {
-    tft.fillRect(80, 108, 80, 14, GC9A01A_BLACK);
-    tft.setCursor(80, 110);
+    tft.fillRect(105, 108, 80, 14, GC9A01A_BLACK);
+    tft.setCursor(105, 110);
     tft.setTextColor(GC9A01A_WHITE);
     tft.print(testPhase == 0 ? "rings" : "spin");
     lastDisplayedPhase = testPhase;
