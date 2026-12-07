@@ -253,10 +253,15 @@ bool cacheEntry(File &entry, const String &name) {
   Serial.print("found: "); Serial.print(name);
   Serial.print(" "); Serial.print(sz); Serial.println(" bytes");
   if (sz < 4 || sz > 200000) return false;
+  Serial.print("  heap "); Serial.println(ESP.getFreeHeap());
   uint8_t *buf = (uint8_t*)malloc(sz);
-  if (!buf || entry.read(buf, sz) != sz) {
-    if (buf) free(buf);
-    Serial.println("  cache fail");
+  if (!buf) {
+    Serial.println("  no mem, skipped");
+    return false;
+  }
+  if (entry.read(buf, sz) != sz) {
+    free(buf);
+    Serial.println("  read fail");
     return false;
   }
   tracks[trackCount] = name;
