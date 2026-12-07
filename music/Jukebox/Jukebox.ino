@@ -80,6 +80,24 @@ const int8_t encTable[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
 float beatPhase = 0;
 uint8_t activity = 40;
 
+// One OPL2 channel per ring, inside out. ch 0 = center, ch 8 = outer.
+struct OplCh { uint16_t fnum; uint8_t block; bool key; uint8_t vel; };
+OplCh oplCh[9];
+
+void noteChannel(uint8_t reg, uint8_t val) {
+  if (reg >= 0xA0 && reg <= 0xA8) {
+    int c = reg - 0xA0;
+    oplCh[c].fnum = (oplCh[c].fnum & 0x300) | val;
+  } else if (reg >= 0xB0 && reg <= 0xB8) {
+    int c = reg - 0xB0;
+    oplCh[c].fnum = (oplCh[c].fnum & 0x0FF) | ((val & 0x03) << 8);
+    oplCh[c].block = (val >> 2) & 0x07;
+    bool on = val & 0x20;
+    if (on && !oplCh[c].key) oplCh[c].vel = 255;
+    oplCh[c].key = on;
+  }
+}
+
 int ringOffset(int ring) {
   int off = 0;
   for (int i = 0; i < ring; i++) off += numLeds[i];
@@ -165,6 +183,10 @@ void opl2Silence() {
   if (!opl2Present) return;
   for (int i = 0; i < 9; i++)
     opl2Write(0xB0 + i, 0x00);
+}
+
+void clearNotes() {
+  for (int i = 0; i < 9; i++) oplCh[i] = {};
 }
 
 void freeVgm() {
@@ -419,6 +441,7 @@ void processVgm() {
       int val = readByte();
       if (reg < 0 || val < 0) return;
       opl2Write((uint8_t)reg, (uint8_t)val);
+      noteChannel((uint8_t)reg, (uint8_t)val);
       writeCount++;
       activity = min(255, activity + 30);
       if (writeCount == 1) {
@@ -481,6 +504,7 @@ void processImf() {
 
     if (reg < 0xFF) {
       opl2Write((uint8_t)reg, (uint8_t)val);
+      noteChannel((uint8_t)reg, (uint8_t)val);
       writeCount++;
     }
     activity = min(255, activity + 20);
@@ -583,6 +607,7 @@ void stopPlayback() {
   playing = false;
   paused = false;
   freeVgm();
+  clearNotes();
   opl2Silence();
 }
 
@@ -614,22 +639,26 @@ void updateVisualizer() {
   if (playing && vgmData) {
     activity = activity * 0.92 + 4;
 
-    // Radial level: busy music lights more rings, from the center out.
-    // No spinning dots — those were the annoying part.
-    float level = activity / 255.0f;          // 0..1
-    int lit = 1 + (int)(level * (NUM_RINGS - 1));
-    if (lit > NUM_RINGS) lit = NUM_RINGS;
+    // Channel c lives on ring (8 - c): center is ch 0, outer is ch 8.
+    // The note (block + f-number) picks the LED on that ring.
+    for (int c = 0; c < 9; c++) {
+      int ring = 8 - c;
+      if (oplCh[c].key) oplCh[c].vel = 255;
+      else if (oplCh[c].vel > 8) oplCh[c].vel = oplCh[c].vel * 3 / 4;
+      else oplCh[c].vel = 0;
+      if (oplCh[c].vel == 0) continue;
 
-    for (int r = 0; r < NUM_RINGS; r++) {
-      // ring 8 is the center, ring 0 is the outside
-      int fromCenter = NUM_RINGS - 1 - r;
-      if (fromCenter >= lit) continue;
-      uint8_t bri = 30 + (uint8_t)(level * (180 - fromCenter * 12));
-      uint8_t hue = 150 + fromCenter * 8;     // teal outside, warmer in
-      fillRing(r, CHSV(hue, 200, bri));
+      int note = oplCh[c].block * 12 + (oplCh[c].fnum * 12) / 1024;
+      int n = numLeds[ring];
+      int pos = (n == 1) ? 0 : (note % 12) * n / 12;
+      uint8_t hue = c * 24;                 // each instrument its own color
+      uint8_t bri = oplCh[c].vel;
+      setRingPixel(ring, pos, CHSV(hue, 220, bri));
+      if (n > 1) {
+        setRingPixel(ring, pos - 1, CHSV(hue, 200, bri / 4));
+        setRingPixel(ring, pos + 1, CHSV(hue, 200, bri / 4));
+      }
     }
-    // center stays put and just breathes
-    leds[totalLeds - 1] = CHSV(200, 180, 80 + (uint8_t)(level * 160));
   } else if (paused) {
     fillRing(0, CHSV(40, 200, 30));
     leds[totalLeds - 1] = CHSV(40, 200, 60);
