@@ -1,7 +1,7 @@
 /**
  * Orbital Arcade — Jukebox
  * Loads VGM and IMF fully into RAM (avoids SD/SPI conflicts during play).
- * Button = next track. Encoder button = stop.
+ * Button = start current track. Rotary = stop and next track.
  *
  * SD init uses a lower SPI speed and retries several times.
  * If init fails, press the button to try again (no full reset needed).
@@ -472,15 +472,8 @@ void onPlayClick(Button2& b) {
   if (!sdOk) {
     retrySd();
   } else if (trackCount > 0) {
-    currentTrack = (currentTrack + 1) % trackCount;
     playCurrent();
   }
-}
-
-void onEncClick(Button2& b) {
-  stopPlayback();
-  statusMsg = "stopped";
-  displayDirty = true;
 }
 
 void setup() {
@@ -501,8 +494,6 @@ void setup() {
   pinMode(ENCODER_SW, INPUT);
   playBtn.begin(BUTTON_PIN);
   playBtn.setClickHandler(onPlayClick);
-  encBtn.begin(ENCODER_SW);
-  encBtn.setClickHandler(onEncClick);
   rotary.begin(ENCODER_CLK, ENCODER_DT, 1);
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(TFT_CS, OUTPUT);
@@ -528,15 +519,15 @@ void loop() {
   unsigned long now = millis();
 
   playBtn.loop();
-  encBtn.loop();
 
   rotary.loop();
   int pos = rotary.getPosition();
   static int lastPos = 0;
-  if (pos != lastPos) {
-    volume = constrain(volume + (pos - lastPos), 0, 15);
+  if (pos != lastPos && trackCount > 0) {
     lastPos = pos;
-    displayDirty = true;
+    currentTrack = (currentTrack + 1) % trackCount;
+    stopPlayback();
+    playCurrent();
   }
 
   if (fileType == FT_VGM) processVgm();
