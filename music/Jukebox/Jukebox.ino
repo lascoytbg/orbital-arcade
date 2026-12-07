@@ -32,8 +32,8 @@
 #define BUZZER_PIN   25
 
 // Slower SPI for more reliable SD on shared bus / longer wires
-#define SD_SPI_HZ    1000000UL
-#define SD_RETRIES   6
+#define SD_SPI_HZ    400000UL
+#define SD_RETRIES   10
 
 const int numLeds[] = {60, 48, 40, 32, 24, 16, 12, 8, 1};
 const int totalLeds = 241;
@@ -114,17 +114,21 @@ void deselectTFT() {
 
 bool initSd() {
   deselectTFT();
+  delay(300);                       // let the card settle after power-up
   for (int i = 0; i < SD_RETRIES; i++) {
+    Serial.print("SD try "); Serial.println(i + 1);
     if (SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
       sdOk = true;
       statusMsg = "SD OK";
+      Serial.println("SD OK");
       return true;
     }
-    delay(250);
+    delay(400);
     deselectTFT();
   }
   sdOk = false;
   statusMsg = "SD fail — reseat";
+  Serial.println("SD fail");
   return false;
 }
 
@@ -587,6 +591,7 @@ void setup() {
   digitalWrite(SD_CS, HIGH);
 
 
+  delay(500);   // first-boot settle
   if (initSd())
     scanTracks();
   else {
