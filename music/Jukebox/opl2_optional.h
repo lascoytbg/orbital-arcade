@@ -38,7 +38,6 @@ void opl2ShiftOut(uint8_t value) {
   for (int i = 7; i >= 0; i--) {
     digitalWrite(OPL2_DATA, (value >> i) & 1);
     digitalWrite(OPL2_SHIFT, HIGH);
-    delayMicroseconds(1);
     digitalWrite(OPL2_SHIFT, LOW);
   }
 }
