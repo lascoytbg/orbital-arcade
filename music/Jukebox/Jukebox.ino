@@ -343,11 +343,21 @@ bool openVgm() {
 
 bool openImf() {
   if (!vgmData || vgmSize < 4) { statusMsg = "too small"; return false; }
-  uint16_t lenWords = vgmData[0] | (vgmData[1] << 8);
-  if (lenWords > 0 && (uint32_t)lenWords * 4 + 2 <= vgmSize + 4)
-    vgmPos = 2;
-  else
-    vgmPos = 0;
+  // Type-1 IMF starts with a 16-bit length of the data that follows.
+  // Type-0 starts straight with commands. Treating the length as a
+  // command writes garbage and the chip stays silent.
+  uint16_t hdr = vgmData[0] | (vgmData[1] << 8);
+  bool type1 = (hdr > 0 && (uint32_t)hdr + 2 == vgmSize)
+            || (hdr > 0 && (uint32_t)hdr + 2 <= vgmSize && hdr > 32 && (hdr % 4) == 0);
+  vgmPos = type1 ? 2 : 0;
+  Serial.print("IMF "); Serial.print(type1 ? "type1" : "type0");
+  Serial.print(" start "); Serial.print(vgmPos);
+  Serial.print(" hdr "); Serial.println(hdr);
+  if (vgmPos + 3 < vgmSize) {
+    Serial.print("first cmd reg "); Serial.print(vgmData[vgmPos], HEX);
+    Serial.print(" val "); Serial.print(vgmData[vgmPos+1], HEX);
+    Serial.print(" dly "); Serial.println(vgmData[vgmPos+2] | (vgmData[vgmPos+3]<<8));
+  }
   fileType = FT_IMF;
   nextCmdUs = micros();
   statusMsg = "IMF";
@@ -447,10 +457,11 @@ void processImf() {
     }
     activity = min(255, activity + 20);
 
-    uint16_t delay = dlo | (dhi << 8);
-    if (delay > 0) {
-      nextCmdUs = nowUs + (unsigned long)delay * 1000000UL / IMF_HZ;
-      return;
+    uint16_t delayTicks = dlo | (dhi << 8);
+    if (delayTicks > 0) {
+      uint32_t waitUs = (uint32_t)((uint64_t)delayTicks * 1000000ULL / IMF_HZ);
+      nextCmdUs += waitUs;
+      if ((long)(micros() - nextCmdUs) < 0) return;
     }
   }
 
