@@ -107,9 +107,11 @@ void centerText(const char *str, int y, uint8_t size, uint16_t color) {
 }
 
 void deselectTFT() {
+  // Drop any SPI transaction the TFT may have left open — otherwise SD.open hangs.
+  SPI.endTransaction();
   digitalWrite(TFT_CS, HIGH);
   digitalWrite(SD_CS, HIGH);
-  delayMicroseconds(20);
+  delayMicroseconds(50);
 }
 
 // Hand the shared SPI bus from the TFT back to the SD card.
@@ -197,7 +199,9 @@ bool loadFile(const char *path) {
     for (int i = 0; i < 2; i++) {
       const char *nm = (i == 0) ? want.c_str() : withSlash.c_str();
       Serial.print("try "); Serial.println(nm);
+      Serial.flush();
       f = SD.open(nm, FILE_READ);
+      Serial.println(f ? "  got file" : "  no");
       if (f) break;
     }
     if (!f) {
