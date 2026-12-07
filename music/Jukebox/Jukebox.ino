@@ -385,7 +385,7 @@ void processVgm() {
       int hi = readByte();
       if (lo < 0 || hi < 0) return;
       uint16_t samples = lo | (hi << 8);
-      nextCmdUs = nowUs + (unsigned long)samples * 1000000UL / 44100UL;
+      nextCmdUs = nowUs + (uint32_t)((uint64_t)samples * 1000000ULL / 44100ULL);
       return;
     } else if (cmd == 0x62) {
       nextCmdUs = nowUs + 16667UL;
@@ -399,7 +399,7 @@ void processVgm() {
       displayDirty = true;
       return;
     } else if (cmd >= 0x70 && cmd <= 0x7F) {
-      nextCmdUs = nowUs + (unsigned long)(cmd - 0x70 + 1) * 1000000UL / 44100UL;
+      nextCmdUs = nowUs + (uint32_t)((uint64_t)(cmd - 0x70 + 1) * 1000000ULL / 44100ULL);
       return;
     } else if (cmd == 0x67) {
       for (int i = 0; i < 6; i++) readByte();
@@ -551,7 +551,10 @@ void retrySd() {
 }
 
 void updateVisualizer() {
+  static unsigned long lastLed = 0;
   unsigned long now = millis();
+  if (now - lastLed < 40) return;   // ~25 fps, leave time for the player
+  lastLed = now;
   FastLED.clear();
 
   if (playing && vgmData) {
