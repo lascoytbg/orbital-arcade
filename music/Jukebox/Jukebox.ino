@@ -181,34 +181,40 @@ bool loadFile(const char *path) {
   if (slash >= 0) want = want.substring(slash + 1);
   Serial.print("looking for: "); Serial.println(want);
 
+  // Direct open by name. Root listing fails after the TFT has used SPI.
   File f;
-  File root = SD.open("/");
-  if (!root) {
-    statusMsg = "root fail";
-    Serial.println("root open failed");
-    return false;
-  }
-  while (true) {
-    File entry = root.openNextFile();
-    if (!entry) break;
-    String n = entry.name();
-    int s = n.lastIndexOf('/');
-    String base = (s >= 0) ? n.substring(s + 1) : n;
-    Serial.print("dir: "); Serial.println(base);
-    if (base.equalsIgnoreCase(want)) {
-      f = entry;
-      break;
+  String tries[4] = { want, "/" + want, "/" + want + "\0", want };
+  // drop the dummy third later; keep three real forms
+  const char *forms[3];
+  String withSlash = "/" + want;
+  forms[0] = want.c_str();
+  forms[1] = withSlash.c_str();
+  forms[2] = want.c_str();
+
+  for (int attempt = 0; attempt < 4 && !f; attempt++) {
+    deselectTFT();
+    delay(20);
+    for (int i = 0; i < 2; i++) {
+      const char *nm = (i == 0) ? want.c_str() : withSlash.c_str();
+      Serial.print("try "); Serial.println(nm);
+      f = SD.open(nm, FILE_READ);
+      if (f) break;
     }
-    entry.close();
+    if (!f) {
+      // brief re-begin between attempts
+      SD.end();
+      delay(30);
+      deselectTFT();
+      SD.begin(SD_CS, SPI, SD_SPI_HZ);
+    }
   }
-  root.close();
 
   if (!f) {
     statusMsg = String("open:") + want;
-    Serial.println("not found in dir");
+    Serial.println("direct open failed");
     return false;
   }
-  Serial.println("open OK via dir");
+  Serial.println("open OK");
 
   uint32_t sz = f.size();
   if (sz < 4 || sz > 200000) {
