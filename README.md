@@ -164,7 +164,12 @@ This matches the classic RC + diode encoder filter.
 - **GravityWell** (`games/GravityWell/`) - a particle orbits the outer ring. Timed button presses pull it inward; mistimed presses push it back. Encoder adjusts the timing window.
 
 ### Music (`music/`)
-- **Jukebox** (`music/Jukebox/`) - plays `.VGM` / `.DRO` / `.IMF` files from the SD card. Button advances the track; rings visualize the music.
+- **Jukebox** (`music/Jukebox/`) - plays `.VGM` and `.IMF` from the SD card root. The file is loaded into RAM so the shared SPI bus is free during playback.
+  - Play button starts the track, and pauses / resumes it.
+  - Rotary encoder (1 step per detent) stops the current track and advances to the next.
+  - VGM waits are timed at 44100 Hz with 64-bit math, so long waits do not overflow and the tempo stays true.
+  - Rings show the nine YM3812 channels, one per ring (center = channel 0, outer = channel 8). The f-number sweeps the full ring, each channel is rotated into a different quadrant, and a faint echo lights the opposite side.
+  - Shared SPI with the TFT: both chip-selects are forced high and any open SPI transaction is ended before the card is touched. SD init retries on first power-up.
 - **CatchyArcade** (`music/CatchyArcade/`) - short looping arcade theme.
 - **ClassicArcade** (`music/ClassicArcade/`) - classic arcade style with a drums-like feel.
 - **SciFiLead** (`music/SciFiLead/`) - sci-fi lead melody.
@@ -198,4 +203,4 @@ This matches the classic RC + diode encoder filter.
 - WiFi / WebServer / Preferences (Clock setup page)
 
 ### Status
-Standalone game sketches are playable for mechanic testing. The combined Arcade sketch is ready for multi-game testing. Clock, Jukebox, and the generated music sketches are in their own folders.
+Standalone game sketches are playable for mechanic testing. The combined Arcade sketch is ready for multi-game testing. Clock, Jukebox, and the generated music sketches are in their own folders. Jukebox plays VGM/IMF with correct tempo and a full-ring channel visualizer.
