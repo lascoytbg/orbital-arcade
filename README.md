@@ -1,4 +1,7 @@
 # Orbital Arcade
+
+![Arcade Obsession cabinet](construction/photos/04-cabinet-front.jpg)
+
 ## 1. Introduction
 ESP32 multi-mode arcade machine built around a **241-LED concentric WS2812 matrix** (rings: 60 / 48 / 40 / 32 / 24 / 16 / 12 / 8 / 1), a **1.28\" round 240×240 GC9A01 TFT** in the center, a single play button, a rotary encoder, and **YM3812 (OPL2)** audio.
 
