@@ -189,18 +189,26 @@ This matches the classic RC + diode encoder filter.
   - Alarm: hour/minute, on/off, and a tone (gong, short chime, ring, beep, siren) on the YM3812. Press the play button to stop it.
   - If WiFi is not set or fails, or you hold the play button for 3 s, the board opens hotspot **Orbital-Clock** (open) at http://192.168.4.1.
 
+### Controls used by the game sketches
+All game sketches share the same pinout (play button 32, encoder CLK 34 / DT 33 / SW 35). The encoder scrolls or steers in-game; the encoder switch returns to the menu. Exit is a short press on the encoder switch, not a long press on the play button. High scores are kept per game in Preferences and shown before each round. A short instruction stays on the TFT until the play button starts the round. Each game has its own win melody on the YM3812, with a buzzer fallback.
+
 ### Test (`test/`)
-- **HardwareTest** (`test/HardwareTest/`) - cycles LEDs, shows button/encoder counts, and reports SD and YM3812 status. Use this to verify the full hardware stack.
+- **HardwareTest** (`test/HardwareTest/`) - cycles LEDs, shows button and encoder counts, and reports SD and YM3812 status. Play button and encoder switch use Button2; the encoder uses Rotary at 1 step per detent. Use this to verify the full hardware stack.
 - **EncoderTest** (`test/EncoderTest/`) - shows the encoder count and raw CLK / DT / SW levels. Use this to check the encoder and the GPIO 34/35 pull-ups.
 
 ## 6. Libraries and status
 
 ### Libraries
-- FastLED
-- Adafruit GFX + Adafruit GC9A01A
-- SD / SPI (for card access)
-- ArduinoOPL2 (optional)
-- WiFi / WebServer / Preferences (Clock setup page)
+- FastLED — WS2812 rings
+- Adafruit GFX + Adafruit GC9A01A — round TFT
+- SD / SPI — card access (Jukebox, HardwareTest)
+- ArduinoOPL2 — optional YM3812, with startup detection and a buzzer fallback
+- Preferences — high scores and Clock settings
+- WiFi / WebServer / time — Clock setup page and NTP
+- [Button2](https://github.com/LennartHennigs/Button2) by Lennart Hennigs — play button and encoder switch in Jukebox and HardwareTest
+- [Rotary](https://github.com/KathiR/Rotary) by KAthiR — encoder in Jukebox and HardwareTest, 1 step per detent
+
+Game sketches read the encoder directly. Jukebox and HardwareTest use Button2 + Rotary.
 
 ### Status
-Standalone game sketches are playable for mechanic testing. The combined Arcade sketch is ready for multi-game testing. Clock, Jukebox, and the generated music sketches are in their own folders. Jukebox plays VGM/IMF with correct tempo and a full-ring channel visualizer.
+Standalone game sketches are playable for mechanic testing, with encoder-switch exit, per-game high scores, and YM3812 win melodies. The combined Arcade sketch is ready for multi-game testing. Clock, Jukebox, and the generated music sketches are in their own folders. Jukebox plays VGM/IMF with correct tempo and a full-ring channel visualizer. HardwareTest and Jukebox use Button2 and Rotary.
