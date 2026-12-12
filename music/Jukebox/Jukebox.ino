@@ -26,7 +26,8 @@
 #define TFT_DC   2
 #define TFT_RST  4
 
-// SD on its own HSPI bus. D12 = SCK (strapping, idles low), D17 = MOSI.
+// SD on its own HSPI bus. D12 = SCK (strapping, idles low).
+// SD MOSI is GPIO 17, silkscreen TX2 on this board. RX2 (GPIO 16) is unused.
 #define SD_CS    13
 #define SD_MOSI  17
 #define SD_MISO  19
