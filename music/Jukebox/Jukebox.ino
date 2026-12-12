@@ -1,10 +1,13 @@
 /**
  * Orbital Arcade — Jukebox
- * Loads VGM and IMF fully into RAM (avoids SD/SPI conflicts during play).
+ * Loads VGM and IMF fully into RAM.
  * Button = start current track. Rotary = stop and next track.
  *
- * SD init uses a lower SPI speed and retries several times.
- * If init fails, press the button to try again (no full reset needed).
+ * TFT and SD are on separate SPI buses.
+ *   TFT  VSPI: MOSI 23, SCK 18, CS 5, DC 2, RST 4
+ *   SD   HSPI: MOSI 17, SCK 12, MISO 19, CS 13
+ * D12 is a strapping pin, so it is the SD clock (idles low).
+ * SD init retries several times. Button retries if it fails.
  *
  * NOTE: Encoder SW is on GPIO 35 (input-only, no internal pull-up).
  * Add a 10k external pull-up to 3.3V if the switch is unreliable.
@@ -22,7 +25,12 @@
 #define TFT_CS   5
 #define TFT_DC   2
 #define TFT_RST  4
+
+// SD on its own HSPI bus. D12 = SCK (strapping, idles low), D17 = MOSI.
 #define SD_CS    13
+#define SD_MOSI  17
+#define SD_MISO  19
+#define SD_SCK   12
 
 #define LED_PIN      27
 #define BUTTON_PIN   32
@@ -31,9 +39,10 @@
 #define ENCODER_SW   35
 #define BUZZER_PIN   25
 
-// Slower SPI for more reliable SD on shared bus / longer wires
-#define SD_SPI_HZ    250000UL
+#define SD_SPI_HZ    4000000UL
 #define SD_RETRIES   10
+
+SPIClass sdSPI(HSPI);
 
 const int numLeds[] = {60, 48, 40, 32, 24, 16, 12, 8, 1};
 const int totalLeds = 241;
@@ -129,26 +138,22 @@ void centerText(const char *str, int y, uint8_t size, uint16_t color) {
 }
 
 void deselectTFT() {
-  // Drop any SPI transaction the TFT may have left open — otherwise SD.open hangs.
+  // Buses are separate now; still release any TFT transaction and raise both CS.
   SPI.endTransaction();
   digitalWrite(TFT_CS, HIGH);
   digitalWrite(SD_CS, HIGH);
   delayMicroseconds(50);
 }
 
-// Hand the shared SPI bus from the TFT back to the SD card.
-// Do not call SPI.end() — that breaks the bus the TFT already owns.
-// The shared bus with the round display makes the card flaky, so retry hard.
 bool reclaimSd() {
   for (int attempt = 0; attempt < 6; attempt++) {
     deselectTFT();
-    // pulse the card CS to wake a card that half-desynced
     digitalWrite(SD_CS, LOW);
     delayMicroseconds(50);
     digitalWrite(SD_CS, HIGH);
     delay(20 + attempt * 30);
 
-    if (SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
+    if (SD.begin(SD_CS, sdSPI, SD_SPI_HZ)) {
       Serial.print("reclaim OK on "); Serial.println(attempt + 1);
       return true;
     }
@@ -165,7 +170,7 @@ bool initSd() {
   delay(300);                       // let the card settle after power-up
   for (int i = 0; i < SD_RETRIES; i++) {
     Serial.print("SD try "); Serial.println(i + 1);
-    if (SD.begin(SD_CS, SPI, SD_SPI_HZ)) {
+    if (SD.begin(SD_CS, sdSPI, SD_SPI_HZ)) {
       sdOk = true;
       statusMsg = "SD OK";
       Serial.println("SD OK");
@@ -237,7 +242,7 @@ bool loadFile(const char *path) {
       SD.end();
       delay(30);
       deselectTFT();
-      SD.begin(SD_CS, SPI, SD_SPI_HZ);
+      SD.begin(SD_CS, sdSPI, SD_SPI_HZ);
     }
   }
 
@@ -745,6 +750,7 @@ void setup() {
   pinMode(SD_CS, OUTPUT);
   digitalWrite(TFT_CS, HIGH);
   digitalWrite(SD_CS, HIGH);
+  sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
 
 
   delay(500);   // first-boot settle
